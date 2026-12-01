@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.0
+
+- feat: **复诊守方（效不更方）**：新增 `zhongzhong_followup`。患者服药 1–2 天后反馈「有效 / 有点副作用」时，工具先问清已服天数、疗效、副作用程度与表现，再判定：
+  - 有效 + 副作用无/轻微 → **守方**：原方不变，服完疗程（默认 3 天，可 7 天），不换方、不减药；
+  - 有效 + 副作用中等（能忍）→ **原方加减 1–2 味**抑制副作用，君药与整体架构不动，确认后出「守方加减」处方笺；
+  - 1–2 天无变化 → **守方观察**到疗程满（药力未及），疗程满仍无效才换方；
+  - 疗程满无效 → **换方**，并先评估现状（津液/胃气/出血/血压/妊娠）会不会让新方造成更重的副作用；
+  - 副作用严重 / 可疑过敏 / 病情加重 / 危险信号 → **停药就医**，不用换方掩盖。
+- feat: 守方**不重新出方**（上一次处方继续有效）；加减硬上限 2 味，并自动核对十八反/十九畏（`modificationConflicts`）。
+- feat: `lib/engine/followup.js` 新增复诊引擎与现状评估（`decideFollowup` / `assessState` / `followupMarkdown`），工具缺信息时弹「天数 / 疗效 / 副作用」选项卡片，无提问界面则降级为 `manual` 清单。
+- docs: 提示词增加「复诊先守方，再谈换方」一节与硬性禁令（不得因患者想换方而换方）；README 补复诊守方处理表；客户端卡片新增「复诊 · 守方」。
+- test: 新增 `test/followup.test.mjs`（15 项）；全量 125 项通过。
+
 ## 0.2.2
 
 - fix: **`zhongzhong_prescribe` 报 `value is not lossless JSON`，开方这条路必然失败**。成功出方（`status=prescribed`）与「先看文献依据」（`status=evidence_only`）返回对象里写了 `high_match: exception ? highMatch : undefined`，非高匹配度例外时该键就是 `undefined`；`undefined` 在 JSON 往返后消失，被宿主判为「非无损 JSON」。拒绝（`blocked`）、报错（`error`）、取消（`cancelled`）分支不带该键，所以表现为「能拦人、不能开方」。改为条件展开，仅在例外开方时才带该键。

@@ -327,6 +327,7 @@ test('插件导出契约与工具表', () => {
     'zhongzhong_discuss',
     'zhongzhong_evidence',
     'zhongzhong_export',
+    'zhongzhong_followup',
     'zhongzhong_formula',
     'zhongzhong_prescribe'
   ])

@@ -77,6 +77,7 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
   → differentiate（方证匹配 + 方族鉴别 + 候选确认）
   → evidence（原文/原书主治 + 中文文献，现代文献由 dsh-tcm-lit 提供）
   → prescribe（红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺）
+  → followup（复诊：效不更方 → 原方加减一两味 → 慎换方 / 停药）
 ```
 
 - `special` 阶段是**按系统分组的多选题**，与本主诉无关的组直接选「以上都没有」，不必六组全答。
@@ -94,6 +95,7 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 | `zhongzhong_evidence` | 原文/原书主治核查 + 中文文献（经 dsh-tcm-lit 的 `tcm_lit_search`） | `supported` / `weak` / `modern-only` / `unsupported` / `unverified` / `high_match` |
 | `zhongzhong_formula` | 方剂详情（组成、折算、煎服法/用法、原文/原书主治、方论摘要） | Markdown 卡片 |
 | `zhongzhong_prescribe` | 红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺；支持合方与医师口令 | `prescribed` / `choose` / `blocked` / `emergency` / `declined` / `change` |
+| `zhongzhong_followup` | 复诊守方：问清已服天数/疗效/副作用 → 守方 / 原方加减 1–2 味 / 慎换方 / 停药 | `continue` / `adjust` / `switch` / `stop`，含加减方向与换方风险清单 |
 | `zhongzhong_discuss` | 质疑应对（守正答辩） | `maintain`（三层依据）/ `revise`（认错改方） |
 | `zhongzhong_export` | 病案导出为 Markdown，同患者复诊追加 | 文件路径、字节数、预览 |
 
@@ -109,6 +111,22 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 
 - 例外只放宽「文献门槛」：急诊红旗、妊娠/基础病禁忌、毒性药警示、患者确认**都不放宽**。
 - 接近双选**不做合方**；`candidates` 是两首独立处方，开方工具不会把两方药味叠在一起。
+
+### 复诊守方（效不更方）
+
+服药一两天「有效、略有副作用」时，**不要重新辨证开方**，先调 `zhongzhong_followup`。工具会先问清三件事——已服几天、疗效、副作用程度与表现，再按这张表处理：
+
+| 情形 | 处理 |
+| --- | --- |
+| 有效 + 副作用无/轻微 | **守方**：原方不变，服完疗程（默认 3 天，可 7 天），不换方、不减药 |
+| 有效 + 副作用中等（能忍） | **原方加减 1–2 味**抑制副作用，君药与整体架构不动；确认后出「守方加减」处方笺 |
+| 1–2 天无变化 | **守方观察**到疗程满（药力未及），疗程满仍无效才换方 |
+| 疗程满无效 | **换方**：先评估现状（津液/胃气/出血/血压/妊娠），防新方造成更重的副作用 |
+| 副作用严重 / 可疑过敏 / 病情加重 / 危险信号 | **停药就医**，不用换方掩盖 |
+
+- 守方**不重新出方**：上一次的处方继续有效，工具只给复诊结论与注意事项，避免「一复诊就换方」。
+- 加减是硬门槛：最多 2 味，且自动核对十八反/十九畏；改多了就不是守方，是换方。
+- 换方必须走完「辨证 → 文献核查 → 患者确认」，不得凭印象直接改方；患者「想换个方试试」不构成换方理由。
 
 ---
 
@@ -432,9 +450,9 @@ AI：（zhongzhong_prescribe）
 
 ```
 lib/
-  index.js            host 入口：system prompt + 7 个工具 + 技能注册
+  index.js            host 入口：system prompt + 8 个工具 + 技能注册
   prompt.js           衷中参西人设、5 阶段流程、剂量/单方/守正答辩约束
-  tools.js            7 个工具的定义与编排
+  tools.js            8 个工具的定义与编排
   questions.js        5 阶段选项题库（含 special 六组）+ 答案回填
   client.js           浏览器端卡片（classic script，无需构建）
   data/
@@ -457,6 +475,7 @@ lib/
     evidence.js       原文/原书主治匹配 + 中文文献（交 dsh-tcm-lit）
     literature.js     中文检索式、题录归一、超时/缓存（接 tcm_lit_search）
     prescribe.js      统一处方笺（汉制/清制/单方/外用，含高匹配例外标注）
+    followup.js       复诊守方（效不更方 / 加减一两味 / 换方前评估现状）
     discuss.js        质疑应对（禁忌/新信息/应答稿）
     combine.js        合方相容性检查（十八反/毒性叠加/药味重复）
 data/
@@ -478,6 +497,7 @@ test/
   zhongzhong.test.mjs   26 个张锡纯方/单方/统一引擎测试
   literature.test.mjs   6 个现代文献检索测试（对接 tcm_lit_search）
   policy.test.mjs       8 个开方策略测试（高匹配例外 / 接近双选）
+  followup.test.mjs     15 个复诊守方测试（守方 / 加减 / 慎换方 / 停药 / 十八反）
 ```
 
 自检：

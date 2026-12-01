@@ -102,6 +102,7 @@ test('client bundle 注册全部工具卡片', () => {
       'zhongzhong_discuss',
       'zhongzhong_evidence',
       'zhongzhong_export',
+      'zhongzhong_followup',
       'zhongzhong_formula',
       'zhongzhong_prescribe'
     ]
