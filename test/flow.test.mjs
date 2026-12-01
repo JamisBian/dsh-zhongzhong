@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { apply, name, inject } from '../lib/index.js'
+import { BUILTIN_OVERRIDE_PHRASE } from '../lib/tools.js'
 
 /** 造一个假 ctx：工具表 + 记录提问 + 按脚本作答。 */
 function makeHost(script) {
@@ -730,8 +731,8 @@ test('分差很小时给出合方 / 取最优的选项', async () => {
   assert.equal(describeCloseCall([{ ...ranking[0], score: 0.9 }, { ...ranking[1], score: 0.5 }]), undefined)
 })
 
-test('医师强制开方口令：默认关闭，配置后才生效', async () => {
-  const phrase = '本机专用口令-测试'
+test('医师强制开方口令：内置口令任何机器都生效，错误口令仍被拦住', async () => {
+  const phrase = BUILTIN_OVERRIDE_PHRASE
   const setup = (config) => {
     const host = makeHost([
       [{ id: 'confirm_prescribe', selected: ['确认开方'] }],
@@ -748,20 +749,20 @@ test('医师强制开方口令：默认关闭，配置后才生效', async () =>
     pulse: ['浮']
   }
 
-  // 未配置：口令无效，仍然被文献门槛拦住
+  // 不配置：内置口令也生效（多台电脑一致）
   const off = setup({})
-  const blocked = await run(off, 'zhongzhong_prescribe', { case: record, formula: '天雄散', clinician_override: phrase, online: false })
-  assert.equal(blocked.value.status, 'blocked')
+  const forced = await run(off, 'zhongzhong_prescribe', { case: record, formula: '天雄散', clinician_override: phrase, online: false })
 
-  // 配置了：口令正确则出方，且处方笺顶部有强制开方警示
-  const on = setup({ overridePhrase: phrase })
-  const forced = await run(on, 'zhongzhong_prescribe', { case: record, formula: '天雄散', clinician_override: phrase, online: false })
+  // 部署方另配口令：同样有效
+  const on = setup({ overridePhrase: '本机专用口令-测试' })
+  const customForced = await run(on, 'zhongzhong_prescribe', { case: record, formula: '天雄散', clinician_override: '本机专用口令-测试', online: false })
   assert.equal(forced.value.status, 'prescribed', forced.value.message)
   assert.match(forced.value.markdown, /医师强制开方/)
   assert.match(forced.value.markdown, /天雄散/)
+  assert.equal(customForced.value.status, 'prescribed', customForced.value.message)
 
   // 口令错误：仍被拦住
-  const wrong = setup({ overridePhrase: phrase })
+  const wrong = setup({})
   const stillBlocked = await run(wrong, 'zhongzhong_prescribe', { case: record, formula: '天雄散', clinician_override: '瞎猜的', online: false })
   assert.equal(stillBlocked.value.status, 'blocked')
 })
