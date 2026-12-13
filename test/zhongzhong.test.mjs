@@ -381,7 +381,7 @@ test('端到端：气短不足以息 → 升陷汤 → 证据 → 处方', async
     // intake
     [
       { id: 'name', selected: ['王先生'] },
-      { id: 'age', selected: ['46–60岁'] },
+      { id: 'age', selected: [], custom: '52' },
       { id: 'sex', selected: ['男'] },
       { id: 'chief', selected: ['其他（请在下方填写）'], custom: '气短、吸气费劲' },
       { id: 'duration', selected: ['1–4周'] },
@@ -508,4 +508,132 @@ test('scoreFormula：单方有先验降权，不能盖过成方', () => {
   const baihu = scoreFormula(c, resolveFormula('白虎汤'))
   assert.ok(shigao !== undefined && baihu !== undefined)
   assert.ok(shigao.score < baihu.score, `单方 ${shigao.score} 不应高于白虎汤 ${baihu.score}`)
+})
+
+test('年龄：直接填写周岁，不再选年龄段', async () => {
+  const { questionsFor, applyAnswers, parseAge } = await import('../lib/questions.js')
+  const age = questionsFor('intake').find((q) => q.id === 'age')
+  assert.equal(age.options.length, 1, '年龄题只留「不便填写」一个跳过项')
+  assert.equal(age.options[0].label, '不便填写')
+  assert.match(age.question, /填写周岁/)
+
+  // 阿拉伯数字、中文数字、带单位都能解析
+  assert.equal(parseAge('43'), 43)
+  assert.equal(parseAge('43岁'), 43)
+  assert.equal(parseAge('四十三'), 43)
+  assert.equal(parseAge('十八周岁'), 18)
+  assert.equal(parseAge('不便填写'), null)
+  assert.equal(parseAge('200'), null, '超出 120 不采纳')
+  assert.equal(parseAge(''), null)
+
+  const typed = applyAnswers(emptyCase(), [{ id: 'age', selected: [], custom: '四十三' }])
+  assert.equal(typed.patient.age, 43)
+  assert.equal(typed.patient.ageBand, '', '直接填写不再落分段')
+
+  const skipped = applyAnswers(emptyCase(), [{ id: 'age', selected: ['不便填写'] }])
+  assert.equal(skipped.patient.age, null)
+})
+
+test('体温/血压/脉搏只进红旗筛查，不参与方证打分', () => {
+  const base = { patient: { name: '某', age: 40, sex: '男' }, chief: '发热口渴', symptoms: ['fever', 'thirst'] }
+  const calm = normalizeCase({ ...base, vitals: { tempC: 36.6, sbp: 120, dbp: 80, pulse: 78 } })
+  const crisis = normalizeCase({ ...base, vitals: { tempC: 40.2, sbp: 185, dbp: 112, pulse: 132 } })
+
+  // 打分与排序完全不受这三项影响
+  const rankOf = (c) => rankFormulas(c).slice(0, 5).map((x) => [x.formula.id, x.score])
+  assert.deepEqual(rankOf(crisis), rankOf(calm))
+
+  // 但红旗会命中
+  assert.equal(redFlags(calm).level, 'ok')
+  const flags = redFlags(crisis)
+  assert.equal(flags.level, 'emergency')
+  assert.ok(flags.reasons.some((r) => r.includes('体温')))
+  assert.ok(flags.reasons.some((r) => r.includes('收缩压')))
+  assert.ok(flags.reasons.some((r) => r.includes('脉搏')))
+})
+
+test('原书方论：全文入库，不再截到 1200 字', () => {
+  const shengxian = resolveFormula('升陷汤')
+  assert.ok(shengxian.explanation.length > 5000, '升陷汤方论只有 ' + shengxian.explanation.length + ' 字')
+  // 张锡纯把治验案写在方后，全文必须留着
+  assert.match(shengxian.explanation, /一妇人，因临盆努力过甚/)
+  assert.match(shengxian.explanation, /治验|曾治/)
+
+  // 方论里的加减法不能被切掉
+  const zisheng = resolveFormula('资生汤')
+  assert.match(zisheng.explanation, /生地黄/)
+
+  // 药物篇单方同样是本草全文（含附案）
+  const shigao = FORMULAS.find((f) => f.name === '石膏（单味）' && f.bencao === true)
+  assert.ok(shigao.explanation.length > 3000, '石膏只有 ' + shigao.explanation.length + ' 字')
+  assert.match(shigao.explanation, /【附案】|医案|曾治/)
+
+  // 单方原文不再吞进整卷医论
+  const zhijia = FORMULAS.find((f) => f.name === '人指甲（单味）')
+  assert.ok(zhijia !== undefined)
+  assert.ok(zhijia.explanation.length < 2000, '人指甲原文 ' + zhijia.explanation.length + ' 字，说明越界')
+
+  // 经方没有原书方论字段
+  assert.equal(resolveFormula('桂枝汤').explanation, undefined)
+})
+
+test('方剂详情：默认摘要，传 full 读原书方论全文', async () => {
+  const host = makeHost([])
+  apply(host.ctx)
+
+  const brief = await run(host, 'zhongzhong_formula', { name: '升陷汤' })
+  assert.equal(brief.value.status, 'ok')
+  assert.match(brief.text, /方论摘要/)
+  assert.match(brief.text, /传 full:true/)
+  assert.ok(brief.text.length < 4000, '摘要不该过长：' + brief.text.length)
+
+  const full = await run(host, 'zhongzhong_formula', { name: '升陷汤', full: true })
+  assert.match(full.text, /原书方论（全文）/)
+  assert.match(full.text, /一妇人，因临盆努力过甚/)
+  assert.ok(full.text.length > 10000, '全文只有 ' + full.text.length + ' 字')
+
+  // 经方调用 full 也不报错，本来就没有方论字段
+  const guizhi = await run(host, 'zhongzhong_formula', { name: '桂枝汤', full: true })
+  assert.equal(guizhi.value.status, 'ok')
+  assert.doesNotMatch(guizhi.text, /原书方论/)
+})
+
+test('处方笺：原书方论默认摘要，full_explanation 附全文', () => {
+  const c = normalizeCase({ patient: { name: '某', age: 40, sex: '男' }, chief: '气短', symptoms: ['qi_sinking'] })
+  const f = resolveFormula('升陷汤')
+
+  const brief = buildSheet(c, f)
+  assert.match(brief.markdown, /## 原书方论（摘要）/)
+  assert.match(brief.markdown, new RegExp('共 ' + f.explanation.length + ' 字'))
+  assert.equal(brief.explanation.full, false)
+
+  const full = buildSheet(c, f, { fullExplanation: true })
+  assert.match(full.markdown, /## 原书方论（全文）/)
+  assert.match(full.markdown, /一妇人，因临盆努力过甚/)
+  assert.ok(full.markdown.length > brief.markdown.length + 10000)
+
+  // 经方处方笺不附方论
+  const guizhi = buildSheet(c, resolveFormula('桂枝汤'))
+  assert.doesNotMatch(guizhi.markdown, /原书方论/)
+})
+
+test('开方工具：full_explanation 把原书方论全文接进处方笺', async () => {
+  const host = makeHost([[{ id: 'confirm_prescribe', selected: ['确认开方'] }]])
+  apply(host.ctx)
+  const caseData = normalizeCase({
+    patient: { name: '某', age: 40, sex: '男' },
+    chief: '气短',
+    symptoms: ['qi_sinking', 'short_breath'],
+    tongue: ['tongue_pale'],
+    pulse: ['pulse_weak']
+  })
+  const result = await run(host, 'zhongzhong_prescribe', {
+    case: caseData,
+    formula: '升陷汤',
+    online: false,
+    full_explanation: true
+  })
+  assert.equal(result.value.status, 'prescribed', result.value.message)
+  assert.match(result.text, /原书方论（全文）/)
+  assert.equal(result.value.sheet.explanation.full, true)
 })

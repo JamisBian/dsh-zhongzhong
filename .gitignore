@@ -162,3 +162,6 @@ vite.config.ts.timestamp-*
 .tmp-*/
 .probe.txt
 .dsh-drop/
+
+# npm 发布缓存（本机 ~/.npm 只读时用 --cache ./.npm-cache）
+.npm-cache/

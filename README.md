@@ -78,6 +78,8 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
   → followup（复诊：效不更方 → 原方加减一两味 → 慎换方 / 停药）
 ```
 
+- **年龄直接填写周岁**（如 `43`，也认「四十三」「43岁」），不再让人从年龄段里挑：红旗要用周岁（幼儿 <3、高龄 >75 的阈值），分段值会把 30 岁和 40 岁压成同一个数。题目里只留一个「不便填写」用于跳过。
+- **体温 / 血压 / 脉搏只用于红旗筛查，不参与方证打分**：`case.js` 的 `redFlags` 用它们判高热（≥40℃）、血压危象（≥180/110 或收缩压 ≤85）、心动过速/过缓（≥130 或 ≤45），`followup` 还用收缩压 ≥160 提醒新方慎用麻黄；`match.js`/`evidence.js` 打分时完全不看这三项。所以它们不能删，但也不用纠结准不准——没测就选「没有测量」。
 - 原《衷中参西录》特征症（气机、出血、妇科、中风、消渴淋浊、疮疡等）已并入基础九组，不再单独成阶段；症状多的大组按 10–16 个选项拆成多张卡，术语后都带现代解释。
 - 症状九组、舌象、脉象、特殊情况、方族鉴别题，以及讨论卡的依据来源/担心点、候选方卡，都带「以上都没有」兜底；没有该组情况就选它，不要硬选。
 - 任何一步返回 `manual`（当前没有提问界面）时，把返回的 `questions` 交给 `ask_user_question` 代问，答案并回 `case` 后继续。
@@ -91,7 +93,7 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 | `zhongzhong_consult` | 分阶段问诊（intake / symptoms / symptoms2 / signs） | 更新后的 `case`、病历摘要、下一阶段 |
 | `zhongzhong_differentiate` | 三库统一方证匹配 + 方族鉴别 + 候选确认 | `decided` / `need_more` / `pair`（前两方 <4%） |
 | `zhongzhong_evidence` | 原文/原书主治核查 + 中文文献（经 dsh-tcm-lit 的 `tcm_lit_search`） | `supported` / `weak` / `modern-only` / `unsupported` / `unverified` / `high_match` |
-| `zhongzhong_formula` | 方剂详情（组成、折算、煎服法/用法、原文/原书主治、方论摘要） | Markdown 卡片 |
+| `zhongzhong_formula` | 方剂详情（组成、折算、煎服法/用法、原文/原书主治、方论摘要；传 `full:true` 读原书方论全文） | Markdown 卡片 |
 | `zhongzhong_prescribe` | 红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺；支持合方与医师口令 | `prescribed` / `choose` / `blocked` / `emergency` / `declined` / `change` |
 | `zhongzhong_followup` | 复诊守方：问清已服天数/疗效/副作用 → 守方 / 原方加减 1–2 味 / 慎换方 / 停药 | `continue` / `adjust` / `switch` / `stop`，含加减方向与换方风险清单 |
 | `zhongzhong_discuss` | 质疑应对（守正答辩） | `maintain`（三层依据）/ `revise`（认错改方） |
@@ -146,6 +148,17 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 ```
 
 `zhongzhong_formula` 与 `zhongzhong_prescribe` 都会在卡片里写明用的是哪套折算，**不允许把两套混在一张方里**。
+
+### 原书方论：全文入库，按需再读
+
+张锡纯方与药物篇单方的 `explanation` 存的是**原书全文**——方论、方后加减、方后所附治验案都在里面（此前截到 1200 字，案基本被切掉；现最长约 1.4 万字）。默认不把长文塞进卡片，需要时再读：
+
+| 时机 | 怎么读 |
+| --- | --- |
+| 定方前 | `zhongzhong_formula({ name: "升陷汤", full: true })`；不传 `full` 只给 600 字摘要，并标出总字数 |
+| 定方后 | `zhongzhong_prescribe({ ..., full_explanation: true })`，处方笺末尾附「原书方论（全文）」；默认只附 400 字摘要与字数提示 |
+
+方论是**理法与治验的旁证**，不是加减配方表：不要从案里倒推克数、不要拼出一首书上没有的方。可用的加减仍只有两处——原书方后法（`usage`，32 首有明确加/减/去）与复诊守方（≤2 味 + 十八反核查）。
 
 ---
 
@@ -356,7 +369,7 @@ dsh --profile web --dump-config | grep dsh-zhongzhong   # 应能看到 zhongzhon
 ```
 你：我气短，吸气特别费劲，老觉得气不够用
 AI：（zhongzhong_consult intake）
-    ↳ 卡片：称呼 / 年龄 / 性别 / 主诉 / 病程 / 特殊情况
+    ↳ 卡片：称呼 / 年龄（直接填周岁）/ 性别 / 主诉 / 病程 / 特殊情况
 你：王先生，52，男，气短、吸气费劲，1–4 周
 AI：（symptoms → symptoms2 → signs）
     ↳ 胸膈满闷、自汗、短气、疲乏；舌淡白、脉沉微弱
@@ -492,17 +505,18 @@ test/
   engine.test.mjs       28 个引擎测试（原经方）
   flow.test.mjs         30 个流程测试（原经方）
   client.test.mjs       7 个客户端卡片测试
-  zhongzhong.test.mjs   26 个张锡纯方/单方/统一引擎测试
+  zhongzhong.test.mjs   32 个张锡纯方/单方/统一引擎/方论全文测试
   literature.test.mjs   6 个现代文献检索测试（对接 tcm_lit_search）
   policy.test.mjs       8 个开方策略测试（高匹配例外 / 接近双选）
   followup.test.mjs     15 个复诊守方测试（守方 / 加减 / 慎换方 / 停药 / 十八反）
+  json-safe.test.mjs    4 个工具出口无损 JSON 测试
 ```
 
 自检：
 
 ```bash
 node scripts/check.mjs        # 24 项包结构检查
-node --test test/*.test.mjs   # 106 个测试
+node --test test/*.test.mjs   # 130 个测试
 node scripts/coverage-zhongzhong.mjs  # 张锡纯方 + 单方覆盖度
 ```
 
@@ -519,7 +533,7 @@ node scripts/gen-zhongzhong.mjs     # JSON + 人工校准 → lib/data/*.js
 
 | 文档 | 怎么用的 |
 | --- | --- |
-| 《医学衷中参西录》原文 | `data/医学衷中参西录.txt`（张锡纯，清，1909；公共领域）。按「一、医方(一)…(三十三)」「二、药物」分节，逐方解析方名、主治（属性）、组成、剂量、用法、方论 |
+| 《医学衷中参西录》原文 | `data/医学衷中参西录.txt`（张锡纯，清，1909；公共领域）。按「一、医方(一)…(三十三)」「二、药物」分节，逐方解析方名、主治（属性）、组成、剂量、用法、方论；方论与药物篇本草均取**全文**，供按需查阅 |
 | 人工校准 | `lib/data/zhongzhong-calibrated.js`（174 首方）、`lib/data/danfang-calibrated.js`（87 味单方）：逐方/逐药给出主症 w=3、兼症 w=2、或然 w=1 |
 | 药名归一 | `lib/data/herbs.js`：把「生杭芍/萸肉/于术/大黄芪/牛黄芪/黄芪柏/浓朴/栝蒌/萆/芎」等 OCR 或古写统一成标准名，并保留炮制前缀 |
 | 剂量解析 | 支持「一两、钱半、二两半、一钱五分、各二钱、八十一枚、不拘多少、等分」等写法；替代说明（「如无鲜者可用干者二钱代之」）不会被误算进本方 |
@@ -531,7 +545,8 @@ node scripts/gen-zhongzhong.mjs     # JSON + 人工校准 → lib/data/*.js
 
 - 清制折算采用「1 两 = 30 克」的临床通行换算；若按库平制 1 两 ≈ 37.3 克，数值会更大。插件明确标「张氏原量」，并提示不可照搬。
 - 张锡纯方主治文字短、部分方只有 3–4 个特征症；0.5.0 起不再做「短指标降权」，改为：把原 special 特征症并入基础九组（全部可问）、判定前强制补问一次 top-8 缺失主症、张氏方与经方同分同权。仍可能出现「需要继续鉴别」而不是直接定方——这符合「宁可多问，不可早断」。
-- 药物篇单方的主治是人工从原书本草/医案中提炼的**一句话归纳**，不是原书逐字；原书全文摘要保留在 `explanation` 里可查。
+- 药物篇单方的主治是人工从原书本草/医案中提炼的**一句话归纳**，不是原书逐字；原书本草全文保留在 `explanation` 里，传 `full:true` 可查。
+- 药物篇原文以「三、医论」为界截断：否则末位单方（指甲）会把整卷医论吞进自己的原文。
 - 现代文献检索交给 [dsh-tcm-lit](https://github.com/JamisBian/dsh-tcm-lit) 的 `tcm_lit_search`：用「方名 + 本案主症」查中文期刊题录（OpenAlex 中文库，失败退 Crossref）。未安装 dsh-tcm-lit 时，证据卡会如实显示「中文文献检索未启用」，不会伪造文献，也不影响原文/原书主治的硬门槛。
 - **高匹配度例外（>70%）与接近双选（<4%）是本机产品策略，不是临床疗效标准**。处方笺会强制标注「不属于文献支持开方」或「二选一」，不能把它们当成文献证据。
 - 接近双选只对两首都过门槛、非外用的方生效；两方是**独立处方**，不可同服，也不自动合方。

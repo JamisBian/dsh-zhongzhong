@@ -17,7 +17,9 @@ const text = readFileSync(SRC, 'utf8')
 const medStart = text.indexOf('二、药物')
 if (medStart < 0) throw new Error('找不到「二、药物」分隔')
 const medPart = text.slice(0, medStart)
-const drugPart = text.slice(medStart)
+// 药物篇止于「三、医论」：否则末位单方（指甲）会把整卷医论吞进自己的原文里
+const yilunStart = text.indexOf('三、医论', medStart)
+const drugPart = text.slice(medStart, yilunStart > medStart ? yilunStart : text.length)
 
 const CN_DIGIT = { 零: 0, 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 }
 
@@ -228,7 +230,8 @@ for (let i = 0; i < sections.length; i += 1) {
       zhuzhi: parsed.zhuzhi.trim(),
       compositionRaw: parsed.compositionRaw,
       usage: parsed.usage.trim(),
-      explanation: parsed.rest.trim().slice(0, 1200),
+      // 全文：此前截到 1200 字，方论后半与所附治验案都被切掉了
+      explanation: parsed.rest.trim(),
       composition: parsed.composition.map((p) => ({
         herb: p.herb,
         prep: [p.prefix, p.dose.prep].filter((x) => x !== '').join('；'),

@@ -417,14 +417,15 @@ function compositionOf(formula) {
 function decoctionOf(formula, external) {
   const candidates = [
     ...(typeof formula.usage === 'string' ? formula.usage.split(/[。；]/) : []),
-    ...String(formula.explanation ?? '').split(/[。；]/)
+    // 只取方后的开头一段：方论后半是治验案，容易被误判成煎服法
+    ...String(formula.explanation ?? '').slice(0, 1200).split(/[。；]/)
   ]
     .map((item) => item.trim())
     .filter((item) => item.length >= 6)
     // 必须是「煎服法/用法」句，不能是方论、病机、医案、加减
-    .filter((item) => /^(上[一二三四五六七八九十百]*[药味]|每服|水煎|用水[一二三四五六七八九十百两\d]|煎汤|共[一二三四五六七八九十]|为末|研|炼蜜|熬|点|敷|洗|熨|含化|作粥|煮|将|先|用其汤)/.test(item))
+    .filter((item) => /^(上[一二三四五六七八九十百]*[药味]|每服|水煎|用水[一二三四五六七八九十百两\d]|煎汤|共[一二三四五六七八九十]|为末|研|炼蜜|熬|点|敷|洗|熨|含化|作粥|煮|将(?:药|上药|汤|末|诸药)|先(?:煎|煮|以水|用水|将药)|用其汤)/.test(item))
     .filter((item) => /煎|服|为末|研细|为丸|炼蜜|熬膏|点|敷|洗|熨|含化|送下|冲服|作粥|煮/.test(item))
-    .filter((item) => !/《|此方|用此方|服此方|后因|间有|治验|一案|一人|一媪|一叟|来函|者，/.test(item))
+    .filter((item) => !/《|此方|用此方|服此方|后因|间有|治验|一案|一人|一媪|一叟|来函|者，|连服|而愈|改用|数剂|誓不/.test(item))
   if (candidates.length > 0) return candidates[0].endsWith('。') ? candidates[0] : `${candidates[0]}。`
   return external
     ? '按原书用法外用（敷、洗、点、熨等），不可内服。'
@@ -562,7 +563,7 @@ const formulas = data.formulas.map((f) => {
     decoction: decoctionOf(f, route === 'external').replace(/\t/g, ' ').replace(/\u3000+/g, ' '),
     pattern: patternOf(f, calibration),
     brief: briefOf(f),
-    explanation: String(f.explanation ?? '').replace(/\t/g, ' ').replace(/^[　\s]+/, '').slice(0, 900),
+    explanation: String(f.explanation ?? '').replace(/\t/g, ' ').replace(/^[　\s]+/, ''),
     indicators,
     contra: calibration?.contra ?? [],
     ...(calibration?.requires === undefined ? {} : { requires: calibration.requires }),
@@ -651,7 +652,7 @@ const danfang = data.drugs.map((drug, index) => {
     decoction,
     pattern,
     brief: cal?.summary === undefined ? `${herb}单味` : cal.summary.slice(0, 60),
-    explanation: String(drug.text ?? '').replace(/^[　\s]+/, '').slice(0, 900),
+    explanation: String(drug.text ?? '').replace(/^[　\s]+/, ''),
     indicators,
     contra: [],
     clauses: [{ ref: source, text: clauseText }],

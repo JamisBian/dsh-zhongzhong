@@ -63,7 +63,7 @@ async function run(host, toolName, args, extra = {}) {
 const intakeAnswers = [
   [
     { id: 'name', selected: [], custom: '陈小明' },
-    { id: 'age', selected: ['31–45岁'] },
+    { id: 'age', selected: [], custom: '38' },
     { id: 'sex', selected: ['男'] },
     { id: 'chief', selected: ['感冒发热、咳嗽咽痛'], custom: '两天前淋雨受凉' },
     { id: 'duration', selected: ['2–3天'] }
@@ -515,7 +515,7 @@ test('会话标题：采集到姓名与主诉后改成「姓名·主诉」', asy
   const host = makeHost([
     [
       { id: 'name', selected: ['张三'] },
-      { id: 'age', selected: ['35-44 岁'] },
+      { id: 'age', selected: [], custom: '40' },
       { id: 'sex', selected: ['女'] },
       { id: 'chief', selected: ['头痛'] },
       { id: 'duration', selected: ['一周内'] },
@@ -536,7 +536,7 @@ test('会话标题：不留名时用「患者·主诉」', async () => {
   const host = makeHost([
     [
       { id: 'name', selected: ['不方便留名'] },
-      { id: 'age', selected: ['25-34 岁'] },
+      { id: 'age', selected: [], custom: '30' },
       { id: 'sex', selected: ['男'] },
       { id: 'chief', selected: ['失眠'] },
       { id: 'duration', selected: ['一周内'] },
@@ -553,7 +553,7 @@ test('会话标题：没有 sessionTitle 服务时不崩，也不影响问诊', 
   const host = makeHost([
     [
       { id: 'name', selected: ['李四'] },
-      { id: 'age', selected: ['45-54 岁'] },
+      { id: 'age', selected: [], custom: '50' },
       { id: 'sex', selected: ['男'] },
       { id: 'chief', selected: ['胃痛'] },
       { id: 'duration', selected: ['一周内'] },
@@ -664,7 +664,7 @@ test('会话标题：问诊结果里带上标题同步状态', async () => {
   const host = makeHost([
     [
       { id: 'name', selected: ['王五'] },
-      { id: 'age', selected: ['25-34 岁'] },
+      { id: 'age', selected: [], custom: '30' },
       { id: 'sex', selected: ['男'] },
       { id: 'chief', selected: ['咳嗽'] },
       { id: 'duration', selected: ['一周内'] },
