@@ -464,8 +464,8 @@ test('skills 服务晚挂载时，技能仍然注册为 zhongzhong', () => {
   assert.match(sections[0].text, /zhongzhong/)
 })
 
-test('端到端：单方石膏的确认与处方', async () => {
-  const host = makeHost([[{ id: 'confirm_prescribe', selected: ['确认开方'] }]])
+test('端到端：单方石膏与白虎汤双选，石膏处方笺带单方标注', async () => {
+  const host = makeHost([])
   apply(host.ctx)
   const caseData = {
     patient: { name: '某', age: 35, sex: '男' },
@@ -475,10 +475,12 @@ test('端到端：单方石膏的确认与处方', async () => {
     pulse: ['pulse_surging']
   }
   const result = await run(host, 'zhongzhong_prescribe', { case: caseData, formula: '石膏（单味）', online: false })
-  assert.equal(result.value.status, 'prescribed', result.value.message)
-  assert.match(result.text, /单方（单味药）/)
-  assert.match(result.text, /随证酌用/)
-  assert.match(result.text, /不能替代面诊/)
+  assert.equal(result.value.status, 'choose', result.value.message)
+  const shigao = result.value.candidates.find((candidate) => candidate.name.includes('石膏'))
+  assert.ok(shigao !== undefined, '双选候选里没有石膏')
+  assert.match(shigao.sheet.markdown, /单方（单味药）/)
+  assert.match(shigao.sheet.markdown, /随证酌用/)
+  assert.match(shigao.sheet.markdown, /不能替代面诊/)
 })
 
 test('manual 模式：症状阶段把整组问题交给模型代问', async () => {
