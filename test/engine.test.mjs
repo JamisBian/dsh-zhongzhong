@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { FORMULAS, formulaById, resolveFormula, herbWarnings } from '../lib/data/index.js'
 import { ALL_ITEMS, resolveId, resolveIds, labelOf } from '../lib/data/symptoms.js'
 import { normalizeCase, mergeCase, caseSummary, redFlags, readiness } from '../lib/engine/case.js'
-import { rankFormulas, confidence, discriminators, inferSix, pct, scoreFormula } from '../lib/engine/match.js'
+import { rankFormulas, confidence, discriminators, inferSix, pct, scoreFormula, closePrescriptionPair } from '../lib/engine/match.js'
 import { verify, classicEvidence, verdictLabel } from '../lib/engine/evidence.js'
 import { buildSheet, compositionLines } from '../lib/engine/prescribe.js'
 import { doseOf, doseText, GRAMS_PER_LIANG } from '../lib/engine/dose.js'
@@ -87,11 +87,14 @@ test('桂枝汤证：太阳中风', () => {
     vitals: { tempC: 37.8, bp: '118/76', pulse: 82 }
   })
   const ranking = rankFormulas(c)
-  assert.equal(ranking[0].formula.id, 'guizhi_tang', `实际首选 ${ranking[0].formula.name}`)
-  const conf = confidence(ranking)
-  assert.equal(conf.confident, true, conf.reason)
+  // 去掉六经加成、张氏降权后，桂枝汤与张锡纯「加味桂枝代粥汤」分差 <4%：
+  // 两首都是桂枝汤类方，按规则进入接近双选，由患者二选一。
+  const top2 = ranking.slice(0, 2).map((entry) => entry.formula.id)
+  assert.ok(top2.includes('guizhi_tang'), `前两方不含桂枝汤：${top2.join('、')}`)
+  assert.ok(ranking[0].score >= 0.85)
+  assert.ok(closePrescriptionPair(ranking) !== undefined, '桂枝汤证应进入接近双选')
   assert.equal(inferSix(c).channel, '太阳')
-  const sheet = buildSheet(c, ranking[0].formula)
+  const sheet = buildSheet(c, resolveFormula('guizhi_tang'))
   assert.match(sheet.markdown, /1 两 = 3 克/)
   assert.match(sheet.markdown, /桂枝/)
 })

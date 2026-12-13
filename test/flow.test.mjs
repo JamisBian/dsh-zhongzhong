@@ -154,13 +154,13 @@ test('完整接诊流程：桂枝汤证', async () => {
   assert.equal(signs.value.case.vitals.tempC, 37.8)
   assert.equal(signs.value.case.vitals.sbp, 118)
   assert.deepEqual(signs.value.case.pulse, ['pulse_float', 'pulse_weak'])
-  assert.equal(signs.value.next_stage, 'special')
+  assert.equal(signs.value.next_stage, '')
 
   const diff = await run(host, 'zhongzhong_differentiate', { case: signs.value.case })
   assert.equal(diff.value.status, 'decided', diff.value.message)
-  assert.equal(diff.value.chosen.id, 'guizhi_tang')
-  assert.ok(diff.value.ranking.length >= 1)
-  assert.ok(host.asked.some((request) => request.questions[0].id === 'choose_formula'))
+  // 桂枝汤证与张锡纯「加味桂枝代粥汤」分差 <4%：进入接近双选，两首都给患者看。
+  assert.ok(diff.value.pair !== undefined, diff.value.message)
+  assert.ok([diff.value.pair.a.name, diff.value.pair.b.name].includes('桂枝汤'))
 
   const evidence = await run(host, 'zhongzhong_evidence', { case: diff.value.case, formula: '桂枝汤', online: false })
   assert.equal(evidence.value.verdict, 'supported')
@@ -170,14 +170,13 @@ test('完整接诊流程：桂枝汤证', async () => {
   const prescribe = await run(host, 'zhongzhong_prescribe', {
     case: diff.value.case,
     formula: '桂枝汤',
-    modifications: ['咳嗽加杏仁 9g'],
     notes: '三剂后复诊',
     online: false
   })
-  assert.equal(prescribe.value.status, 'prescribed', prescribe.value.message)
+  assert.equal(prescribe.value.status, 'choose', prescribe.value.message)
+  assert.equal(prescribe.value.candidates.length, 2)
+  assert.match(prescribe.value.markdown, /不要同时服用/)
   assert.match(prescribe.text, /处方笺/)
-  assert.match(prescribe.text, /1 两 = 3 克/)
-  assert.match(prescribe.text, /免责声明|不能替代面诊/)
 })
 
 test('信息不足时拒绝给方', async () => {
@@ -334,7 +333,8 @@ test('质疑：没有提问界面时退化为 manual', async () => {
 
 test('辨证卡显示方证详解（patternDetail）', async () => {
   const host = makeHost([
-    [{ id: 'choose_formula', selected: ['小柴胡汤（推荐）——68%'] }]
+    [{ id: 'discriminate_1', selected: ['以上都没有'] }],
+    [{ id: 'choose_formula', selected: ['小柴胡汤'] }]
   ])
   apply(host.ctx)
   const caseData = {
@@ -362,7 +362,7 @@ test('后世方：依据标注为手册方证，处方笺带提示', async () =>
   const caseData = {
     patient: { name: '某', age: 45, sex: '女' },
     chief: '失眠多梦、易惊',
-    symptoms: ['insomnia', 'dreamy_sleep', 'nausea', 'palpitation', 'anxiety', 'dizziness'],
+    symptoms: ['insomnia', 'dreamy_sleep', 'nausea', 'palpitation', 'anxiety', 'dizziness', 'bitter_mouth', 'chest_oppression'],
     tongue: ['coat_yellow_greasy'],
     pulse: ['pulse_slippery']
   }

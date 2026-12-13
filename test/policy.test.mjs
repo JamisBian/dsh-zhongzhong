@@ -18,8 +18,9 @@ const wendantangCase = {
 /** 桂枝汤与加味桂枝代粥汤分差 0.7%：两方都 supported。 */
 const closePairCase = {
   patient: { name: '某', age: 35, sex: '男' },
-  chief: '头痛自汗恶风',
-  symptoms: ['头痛', '自汗', '恶风', '发热', '鼻塞']
+  chief: '头痛发热、项背拘紧',
+  symptoms: ['头痛', '发热', '自汗', '恶风', '颈项强痛'],
+  pulse: ['浮']
 }
 
 function makeHost(script = []) {
@@ -116,7 +117,9 @@ test('接近双选：分差 <4% 时 differentiate 返回 pair，不再继续追�
 test('接近双选：prescribe 分别出两方处方，让患者二选一', async () => {
   const host = makeHost([])
   const c = normalizeCase(closePairCase)
-  const result = await run(host, 'zhongzhong_prescribe', { case: c, formula: '桂枝汤', online: false })
+  const diff = await run(host, 'zhongzhong_differentiate', { case: c })
+  const name = diff.value.pair.a.name
+  const result = await run(host, 'zhongzhong_prescribe', { case: c, formula: name, online: false })
   assert.equal(result.value.status, 'choose', result.value.message)
   assert.equal(result.value.candidates.length, 2)
   assert.ok(result.value.candidates.every((candidate) => candidate.sheet.markdown.includes('处方笺')))

@@ -134,7 +134,7 @@ test('三个 phase 都能渲染', () => {
   }
 })
 
-test('special 阶段卡片显示「衷中参西特征症」', () => {
+test('问诊卡：special 阶段已并入基础九组，第 4 步是舌脉', () => {
   const registration = loadBundle()
   const plugin = registration.factory(() => fakeReact)
   const registered = []
@@ -146,11 +146,11 @@ test('special 阶段卡片显示「衷中参西特征症」', () => {
     toolName: 'zhongzhong_consult',
     phase: 'start',
     callId: 'c-zz',
-    block: { callId: 'c-zz', name: 'zhongzhong_consult', args: argsOf({ stage: 'special' }), argsRaw: '{}', subCalls: [] }
+    block: { callId: 'c-zz', name: 'zhongzhong_consult', args: argsOf({ stage: 'signs' }), argsRaw: '{}', subCalls: [] }
   })
   const text = flatten(element)
-  assert.match(text, /衷中参西特征症/)
-  assert.match(text, /第 5 \/ 5 步/)
+  assert.match(text, /客观指标与舌脉/)
+  assert.match(text, /第 4 \/ 4 步/)
 })
 
 test('处方笺渲染 Markdown 表格与免责声明', () => {

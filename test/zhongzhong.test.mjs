@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { FORMULAS, formulaById, resolveFormula, herbWarnings } from '../lib/data/index.js'
-import { ALL_ITEMS, resolveId, labelOf } from '../lib/data/symptoms.js'
+import { ALL_ITEMS, SYMPTOMS, resolveId, labelOf } from '../lib/data/symptoms.js'
 import { canonicalHerb } from '../lib/data/herbs.js'
 import { normalizeCase, redFlags, caseSummary } from '../lib/engine/case.js'
 import { rankFormulas, confidence, scoreFormula } from '../lib/engine/match.js'
@@ -244,28 +244,49 @@ test('张锡纯方族：升陷汤类、淋浊类已登记', () => {
   assert.equal(familyOf(resolveFormula('膏淋汤').id).id, 'zz_linzhuo')
 })
 
-test('special 问诊阶段：六组问题、选项齐全、答案能回填', () => {
-  assert.ok(STAGES.includes('special'))
-  const questions = questionsFor('special')
-  assert.equal(questions.length, 6)
-  for (const q of questions) {
-    assert.ok(Array.isArray(q.options) && q.options.length >= 5, `${q.header} 选项过少`)
-    assert.ok(q.options.some((o) => o.label === '以上都没有'), `${q.header} 缺兜底选项`)
-    for (const option of q.options) {
-      if (option.label === '以上都没有') continue
-      assert.ok(resolveId(option.label) !== undefined, `${q.header} 选项未登记：${option.label}`)
-    }
+test('原 special 症状已并入基础九组，标签带现代解释、能回填', () => {
+  assert.ok(!STAGES.includes('special'))
+  const byId = new Map(SYMPTOMS.map((s) => [s.id, s]))
+  const ids = ['qi_sinking', 'tuberculosis', 'brain_hyperemia', 'cholera', 'malaria', 'mania', 'strangury', 'carbuncle']
+  for (const id of ids) {
+    const entry = byId.get(id)
+    assert.ok(entry !== undefined, `缺少症状 ${id}`)
+    assert.ok(!String(entry.cat).startsWith('zz_'), `${id} 仍在 special 组`)
+    assert.match(entry.label, /（.+）/, `${id} 缺现代解释：${entry.label}`)
+  }
+  const labels = [...questionsFor('symptoms'), ...questionsFor('symptoms2')].flatMap((q) => q.options.map((o) => o.label))
+  for (const label of ['肺痨（肺结核：久咳、消瘦、低热、盗汗）', '胸中大气下陷（气短、提不上气，活动后加重）', '脑充血（血压高引起的头胀痛、面红）']) {
+    assert.ok(labels.includes(label), `选项卡里找不到：${label}`)
   }
   const caseData = applyAnswers(emptyCase(), [
-    { id: 'sym_zz_qi_blood', selected: ['胸中大气下陷（气短不足以息）', '崩漏'] },
-    { id: 'sym_zz_mind', selected: ['脑充血/头目胀痛'] },
-    { id: 'sym_zz_fluid', selected: ['大渴多饮', '砂淋/石淋'] }
+    { id: 'sym_respiratory', selected: ['肺痨（肺结核：久咳、消瘦、低热、盗汗）', '胸中大气下陷（气短、提不上气，活动后加重）'] },
+    { id: 'sym_head_body', selected: ['脑充血（血压高引起的头胀痛、面红）'] },
+    { id: 'sym_stool_urine_2', selected: ['大渴多饮（特别渴、喝水多）', '砂淋/石淋（尿路结石、排尿刺痛）'] }
   ])
+  assert.ok(caseData.symptoms.includes('tuberculosis'))
   assert.ok(caseData.symptoms.includes('qi_sinking'))
-  assert.ok(caseData.symptoms.includes('metrorrhagia'))
   assert.ok(caseData.symptoms.includes('brain_hyperemia'))
   assert.ok(caseData.symptoms.includes('polydipsia'))
   assert.ok(caseData.symptoms.includes('stone_urine'))
+
+  // 重校准校验：张氏方（含单方）的 top-3 核心指标必须全部落在基础九组，且都能在问卷里勾选到。
+  const cats = new Set(['cold_heat', 'sweat', 'head_body', 'chest_abdomen', 'digestion', 'stool_urine', 'sleep_mind', 'respiratory', 'other'])
+  const symptomCat = new Map(SYMPTOMS.map((s) => [s.id, s.cat]))
+  const askedLabels = new Set(
+    [...questionsFor('symptoms'), ...questionsFor('symptoms2'), ...questionsFor('signs')].flatMap((q) => q.options.map((o) => o.label))
+  )
+  for (const formula of FORMULAS.filter((f) => f.school === 'zhongzhong')) {
+    const core = [...formula.indicators].sort((a, b) => b.w - a.w).slice(0, 3)
+    assert.ok(core.length >= 3, `${formula.name} 指标不足 3 条`)
+    for (const ind of core) {
+      const cat = symptomCat.get(ind.id)
+      if (cat !== undefined) assert.ok(cats.has(cat), `${formula.name} 的核心指标 ${ind.id} 不在基础九组`)
+      assert.ok(askedLabels.has(labelOf(ind.id)), `${formula.name} 的核心指标「${labelOf(ind.id)}」不在选项卡里`)
+    }
+    // 要求 top-3 至少 2 条是「症状」（舌脉不算）；凉解汤主治只有「发热 + 脉洪浮」，是唯一例外。
+    const symptomCount = core.filter((ind) => symptomCat.has(ind.id)).length
+    assert.ok(symptomCount >= 2 || formula.name === '凉解汤', `${formula.name} 的核心症状不足 2 条：${core.map((i) => labelOf(i.id)).join('、')}`)
+  }
 })
 
 test('症状/舌脉/方族选项卡都有「以上都没有」兜底', () => {
@@ -360,7 +381,7 @@ test('端到端：气短不足以息 → 升陷汤 → 证据 → 处方', async
     [
       { id: 'sym_stool_urine', selected: ['以上都没有'] },
       { id: 'sym_sleep_mind', selected: ['以上都没有'] },
-      { id: 'sym_respiratory', selected: ['短气（气不够用）'] },
+      { id: 'sym_respiratory', selected: ['短气（气不够用）', '胸中大气下陷（气短、提不上气，活动后加重）', '努力呼吸/呼吸费力（觉得气吸不进来）'] },
       { id: 'sym_other', selected: ['疲乏无力'] }
     ],
     // signs
@@ -371,15 +392,6 @@ test('端到端：气短不足以息 → 升陷汤 → 证据 → 处方', async
       { id: 'tongue', selected: ['舌淡白'] },
       { id: 'pulse', selected: ['沉', '微/弱'] },
       { id: 'notes', selected: ['没有补充'] }
-    ],
-    // special
-    [
-      { id: 'sym_zz_qi_blood', selected: ['胸中大气下陷（气短不足以息）', '努力呼吸/呼吸费力'] },
-      { id: 'sym_zz_women', selected: ['以上都没有'] },
-      { id: 'sym_zz_mind', selected: ['以上都没有'] },
-      { id: 'sym_zz_fluid', selected: ['以上都没有'] },
-      { id: 'sym_zz_chest', selected: ['以上都没有'] },
-      { id: 'sym_zz_skin_other', selected: ['以上都没有'] }
     ],
     // differentiate：先家族鉴别，再选方
     [{ id: 'family_zz_shengxian', selected: ['就是气短、吸气费劲，没有明显怕冷，也不觉得郁闷'] }],
@@ -394,12 +406,10 @@ test('端到端：气短不足以息 → 升陷汤 → 证据 → 处方', async
   const symptoms = await run(host, 'zhongzhong_consult', { stage: 'symptoms', case: intake.value.case })
   const symptoms2 = await run(host, 'zhongzhong_consult', { stage: 'symptoms2', case: symptoms.value.case })
   const signs = await run(host, 'zhongzhong_consult', { stage: 'signs', case: symptoms2.value.case })
-  assert.equal(signs.value.next_stage, 'special')
-  const special = await run(host, 'zhongzhong_consult', { stage: 'special', case: signs.value.case })
-  assert.equal(special.value.status, 'ok')
-  assert.ok(special.value.case.symptoms.includes('qi_sinking'))
+  assert.equal(signs.value.next_stage, '')
+  assert.ok(signs.value.case.symptoms.includes('qi_sinking'))
 
-  const diff = await run(host, 'zhongzhong_differentiate', { case: special.value.case })
+  const diff = await run(host, 'zhongzhong_differentiate', { case: signs.value.case })
   assert.equal(diff.value.status, 'decided', diff.value.message)
   assert.equal(diff.value.chosen.name, '升陷汤')
   assert.equal(diff.value.six, '衷中')
@@ -471,14 +481,14 @@ test('端到端：单方石膏的确认与处方', async () => {
   assert.match(result.text, /不能替代面诊/)
 })
 
-test('manual 模式：special 阶段把 6 组问题交给模型代问', async () => {
+test('manual 模式：症状阶段把整组问题交给模型代问', async () => {
   const host = makeHost([])
   delete host.ctx.userQuestions
   apply(host.ctx)
-  const result = await run(host, 'zhongzhong_consult', { stage: 'special', case: { chief: '气短', symptoms: ['qi_sinking'], tongue: ['tongue_pale'], pulse: ['pulse_weak'] } })
+  const result = await run(host, 'zhongzhong_consult', { stage: 'symptoms', case: { chief: '气短', symptoms: ['qi_sinking'], tongue: ['tongue_pale'], pulse: ['pulse_weak'] } })
   assert.equal(result.value.status, 'manual')
-  assert.equal(result.value.questions.length, 6)
-  assert.match(result.text, /气机与出血/)
+  assert.ok(result.value.questions.length >= 5)
+  assert.match(result.text, /头面五官|咳喘痰|寒热/)
 })
 
 test('未匹配的方剂仍然会被文献门槛拦住', async () => {
