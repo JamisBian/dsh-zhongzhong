@@ -143,6 +143,24 @@ test('单方：石膏单味有主治、有证据、处方笺标「单方」', as
   assert.match(sheet.markdown, /单方（单味药）/)
   assert.match(sheet.markdown, /随证酌用/)
   assert.match(sheet.markdown, /不能替代面诊/)
+
+  // 端到端：−0.02 轻降权后，石膏与白虎汤在 4% 内并列，进入双选，可直接从候选开方。
+  const host = makeHost([])
+  apply(host.ctx)
+  const caseData = {
+    patient: { name: '某', age: 35, sex: '男' },
+    chief: '高热烦渴',
+    symptoms: ['fever', 'thirst_cold', 'profuse_sweat'],
+    tongue: ['tongue_red'],
+    pulse: ['pulse_surging']
+  }
+  const result = await run(host, 'zhongzhong_prescribe', { case: caseData, formula: '石膏（单味）', online: false })
+  assert.equal(result.value.status, 'choose', result.value.message)
+  const candidate = result.value.candidates.find((item) => item.name.includes('石膏'))
+  assert.ok(candidate !== undefined, '双选候选里没有石膏')
+  assert.match(candidate.sheet.markdown, /单方（单味药）/)
+  assert.match(candidate.sheet.markdown, /随证酌用/)
+  assert.match(candidate.sheet.markdown, /不能替代面诊/)
 })
 
 test('外用方：姜胶膏标注外用，不可内服', () => {
@@ -462,23 +480,6 @@ test('skills 服务晚挂载时，技能仍然注册为 zhongzhong', () => {
   assert.equal(registered[0].invocation.userInvocable, true)
   assert.equal(sections.length, 1)
   assert.match(sections[0].text, /zhongzhong/)
-})
-
-test('端到端：单方石膏的确认与处方', async () => {
-  const host = makeHost([[{ id: 'confirm_prescribe', selected: ['确认开方'] }]])
-  apply(host.ctx)
-  const caseData = {
-    patient: { name: '某', age: 35, sex: '男' },
-    chief: '高热烦渴',
-    symptoms: ['fever', 'thirst_cold', 'profuse_sweat'],
-    tongue: ['tongue_red'],
-    pulse: ['pulse_surging']
-  }
-  const result = await run(host, 'zhongzhong_prescribe', { case: caseData, formula: '石膏（单味）', online: false })
-  assert.equal(result.value.status, 'prescribed', result.value.message)
-  assert.match(result.text, /单方（单味药）/)
-  assert.match(result.text, /随证酌用/)
-  assert.match(result.text, /不能替代面诊/)
 })
 
 test('manual 模式：症状阶段把整组问题交给模型代问', async () => {
