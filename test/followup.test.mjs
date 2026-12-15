@@ -286,3 +286,96 @@ test('疗程已满仍有效：继续守方，不因疗程满而换方', () => {
   assert.match(result.message, /已满仍有效/)
   assert.doesNotMatch(followupMarkdown(result), /服满 3 天（3 剂）后复诊/)
 })
+
+test('严重副作用：停药但不停在停药，转入下一轮问诊', () => {
+  const result = decideFollowup({
+    caseData: guiCase(),
+    formula: resolveFormula('桂枝汤'),
+    days: 2,
+    effect: '明显好转',
+    sideEffect: '严重',
+    detail: []
+  })
+  assert.equal(result.status, 'stop')
+  assert.equal(result.reconsult, true)
+  assert.equal(result.next_stage, 'revisit')
+  assert.match(result.message, /下一轮问诊/)
+  assert.match(result.message, /revisit/)
+  assert.match(followupMarkdown(result), /下一轮问诊/)
+})
+
+test('工具：严重副作用已采集的表现并入病历，并指向 revisit', async () => {
+  const host = makeHost([])
+  const { value } = await runTool(host, 'zhongzhong_followup', {
+    case: guiCase(),
+    formula: '桂枝汤',
+    days: 2,
+    effect: '明显好转',
+    side_effect: '严重',
+    side_effect_detail: ['腹泻/大便稀']
+  })
+  assert.equal(value.status, 'stop')
+  assert.equal(value.reconsult, true)
+  assert.equal(value.next_stage, 'revisit')
+  assert.ok(value.case.symptoms.includes('diarrhea'))
+  assert.match(value.message, /zhongzhong_consult\(\{ stage: "revisit", case \}\)/)
+})
+
+test('复诊问诊：只问新出现/变化，不重复基本资料与既往症状', async () => {
+  const prior = normalizeCase({
+    patient: { name: '张三', age: 35, sex: '男' },
+    chief: '感冒后头痛发热',
+    symptoms: ['headache', 'fever'],
+    tongue: ['tongue_pink'],
+    pulse: ['pulse_float'],
+    vitals: { tempC: 37.8 },
+    askedQuestions: ['intake', 'sym_cold_heat', 'signs']
+  })
+  const host = makeHost([
+    [
+      { id: 'rv_worse', selected: ['头痛'] },
+      { id: 'rv_new', selected: ['腹泻'], custom: '口苦' },
+      { id: 'rv_signs', selected: ['舌象有变化'] }
+    ],
+    [{ id: 'tongue', selected: ['舌红'] }]
+  ])
+  const { value } = await runTool(host, 'zhongzhong_consult', { stage: 'revisit', case: prior })
+  assert.equal(value.status, 'ok')
+  assert.equal(host.asked.length, 2)
+
+  const first = host.asked[0].questions
+  assert.deepEqual(first.map((q) => q.id), ['rv_worse', 'rv_new', 'rv_signs'])
+  // 不重问一般资料、既往症状组
+  assert.ok(first.every((q) => !['name', 'age', 'sex', 'chief', 'duration', 'context'].includes(q.id)))
+  assert.ok(first.every((q) => !q.id.startsWith('sym_')))
+  // 既往阳性症状只用于问「是否加重」，新症状选项里排除已采集的阳性项
+  assert.ok(first.find((q) => q.id === 'rv_worse').options.some((o) => o.label === '头痛'))
+  const newOptions = first.find((q) => q.id === 'rv_new').options.map((o) => o.label)
+  assert.ok(newOptions.includes('腹泻'))
+  assert.ok(!newOptions.includes('头痛'))
+  assert.ok(!newOptions.includes('发热'))
+  // 只有说「有变化」的舌象才重答；没变化的不重问
+  assert.deepEqual(host.asked[1].questions.map((q) => q.id), ['tongue'])
+
+  assert.equal(value.case.patient.name, '张三')
+  assert.ok(value.case.worsened.includes('headache'))
+  assert.ok(value.case.symptoms.includes('diarrhea'))
+  assert.ok(value.case.symptoms.includes('bitter_mouth'))
+  assert.deepEqual(value.case.tongue, ['tongue_red'])
+  assert.equal(value.case.vitals.tempC, 37.8)
+
+  // 同一病历再进复诊问诊：问过的题不再问
+  const again = await runTool(host, 'zhongzhong_consult', { stage: 'revisit', case: value.case })
+  assert.equal(again.value.status, 'ok')
+  assert.equal(host.asked.length, 2)
+  assert.match(again.value.message, /没有需要补问/)
+})
+
+test('复诊问诊：没有提问界面时只返回复诊题清单', async () => {
+  const host = makeHost([], { withQuestions: false })
+  const prior = normalizeCase({ chief: '头痛', symptoms: ['headache'], tongue: ['tongue_pink'], pulse: ['pulse_float'] })
+  const { value } = await runTool(host, 'zhongzhong_consult', { stage: 'revisit', case: prior })
+  assert.equal(value.status, 'manual')
+  assert.deepEqual(value.questions.map((q) => q.id), ['rv_worse', 'rv_new', 'rv_signs'])
+  assert.ok(value.questions.every((q) => q.options.length > 0))
+})

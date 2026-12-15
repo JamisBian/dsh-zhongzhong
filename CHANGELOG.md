@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.6
+
+- feat: **副作用严重停药后不再止步于「停药」**。`zhongzhong_followup` 在该分支返回 `status=stop` 的同时带 `reconsult=true`、`next_stage=revisit`，提示进入下一轮问诊；复诊里已采集的副作用表现会映射成症状并入 `case.symptoms`。
+- feat: **`zhongzhong_consult` 新增 `stage="revisit"`**：沿用已有病历，不重问 intake、既往症状组和已测指标，只补问三类新变化——原有症状是否加重（`rv_worse`）、有无新出现的不适（`rv_new`，选项排除已记录的阳性症状）、哪些指标有变化（`rv_signs`，仅对选了「有变化」的舌/脉/体温等重新采集）。问过的复诊题记入 `case.askedQuestions`，再次进入 `revisit` 不重复提问；舌象/脉象按新值替换而非新旧叠加。
+- fix: `case.js` 新增 `worsened`、`askedQuestions` 字段（归一化/合并/摘要同步）；`applyAnswers` 记录已问题目 ID，供复诊问诊跳过。
+- docs: 提示词增加「下一轮问诊（revisit）」一节；README 更新复诊流程与工具说明。
+- test: 新增 4 项（严重副作用转下一轮问诊、随访症状并入病历、revisit 只问新变化且二次不重复、manual 复诊题清单），全量 134 项通过。
+
 ## 0.5.5
 
 - feat: **年龄改为直接填写周岁**，不再让人从「18–30岁 / 31–45岁…」里挑。`parseAge` 认 `43`、`43岁`、`四十三`、`十八周岁`，超出 1–120 不采纳；题目只保留一个「不便填写」作跳过项。原分段表只用于兼容旧会话里的分段答案，`ageBand` 字段保留。

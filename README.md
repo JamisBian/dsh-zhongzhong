@@ -76,6 +76,7 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
   → evidence（原文/原书主治 + 中文文献，现代文献由 dsh-tcm-lit 提供）
   → prescribe（红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺）
   → followup（复诊：效不更方 → 原方加减一两味 → 慎换方 / 停药）
+  → consult(revisit)（副作用严重停药后：沿用病历，只补问新出现/变化）
 ```
 
 - **年龄直接填写周岁**（如 `43`，也认「四十三」「43岁」），不再让人从年龄段里挑：红旗要用周岁（幼儿 <3、高龄 >75 的阈值），分段值会把 30 岁和 40 岁压成同一个数。题目里只留一个「不便填写」用于跳过。
@@ -90,12 +91,12 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 
 | 工具 | 作用 | 关键返回 |
 | --- | --- | --- |
-| `zhongzhong_consult` | 分阶段问诊（intake / symptoms / symptoms2 / signs） | 更新后的 `case`、病历摘要、下一阶段 |
+| `zhongzhong_consult` | 分阶段问诊（intake / symptoms / symptoms2 / signs）；副作用严重停药后用 `revisit` 开始下一轮问诊（只补新出现/变化） | 更新后的 `case`、病历摘要、下一阶段 |
 | `zhongzhong_differentiate` | 三库统一方证匹配 + 方族鉴别 + 候选确认 | `decided` / `need_more` / `pair`（前两方 <4%） |
 | `zhongzhong_evidence` | 原文/原书主治核查 + 中文文献（经 dsh-tcm-lit 的 `tcm_lit_search`） | `supported` / `weak` / `modern-only` / `unsupported` / `unverified` / `high_match` |
 | `zhongzhong_formula` | 方剂详情（组成、折算、煎服法/用法、原文/原书主治、方论摘要；传 `full:true` 读原书方论全文） | Markdown 卡片 |
 | `zhongzhong_prescribe` | 红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺；支持合方与医师口令 | `prescribed` / `choose` / `blocked` / `emergency` / `declined` / `change` |
-| `zhongzhong_followup` | 复诊守方：问清已服天数/疗效/副作用 → 守方 / 原方加减 1–2 味 / 慎换方 / 停药 | `continue` / `adjust` / `switch` / `stop`，含加减方向与换方风险清单 |
+| `zhongzhong_followup` | 复诊守方：问清已服天数/疗效/副作用 → 守方 / 原方加减 1–2 味 / 慎换方 / 停药；副作用严重时转 `revisit` 下一轮问诊 | `continue` / `adjust` / `switch` / `stop`（严重副作用另带 `reconsult=true`），含加减方向与换方风险清单 |
 | `zhongzhong_discuss` | 质疑应对（守正答辩） | `maintain`（三层依据）/ `revise`（认错改方） |
 | `zhongzhong_export` | 病案导出为 Markdown，同患者复诊追加 | 文件路径、字节数、预览 |
 
@@ -122,11 +123,13 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 | 有效 + 副作用中等（能忍） | **原方加减 1–2 味**抑制副作用，君药与整体架构不动；确认后出「守方加减」处方笺 |
 | 1–2 天无变化 | **守方观察**到疗程满（药力未及），疗程满仍无效才换方 |
 | 疗程满无效 | **换方**：先评估现状（津液/胃气/出血/血压/妊娠），防新方造成更重的副作用 |
-| 副作用严重 / 可疑过敏 / 病情加重 / 危险信号 | **停药就医**，不用换方掩盖 |
+| 副作用严重 | **先停药 → 下一轮问诊（`consult` 的 `revisit` 阶段）**：沿用已有病历，只补问新出现/变化的情况，不重复采集姓名、年龄、既往症状和已测指标；完成后再重新辨证 |
+| 可疑过敏 / 病情加重 / 危险信号 | **停药就医**，不用换方掩盖 |
 
 - 守方**不重新出方**：上一次的处方继续有效，工具只给复诊结论与注意事项，避免「一复诊就换方」。
 - 加减是硬门槛：最多 2 味，且自动核对十八反/十九畏；改多了就不是守方，是换方。
 - 换方必须走完「辨证 → 文献核查 → 患者确认」，不得凭印象直接改方；患者「想换个方试试」不构成换方理由。
+- **副作用严重不是流程终点**：`followup` 返回 `reconsult=true` 后，用 `zhongzhong_consult({ stage: "revisit", case })` 开始下一轮问诊。它不再问 intake、不重问既往症状组，只问三类新变化：原有症状是否加重（`rv_worse`）、有无新出现的不适（`rv_new`，选项会排除已记录的阳性症状）、哪些指标有变化（`rv_signs`，只有选了「有变化」的指标才重新采集舌/脉/体温等）。复诊里已采集的严重副作用表现会并入 `case.symptoms`，问诊时不会重复问。问过的复诊题记入 `case.askedQuestions`，再进 `revisit` 不会重复。
 
 ---
 
@@ -508,7 +511,7 @@ test/
   zhongzhong.test.mjs   32 个张锡纯方/单方/统一引擎/方论全文测试
   literature.test.mjs   6 个现代文献检索测试（对接 tcm_lit_search）
   policy.test.mjs       8 个开方策略测试（高匹配例外 / 接近双选）
-  followup.test.mjs     15 个复诊守方测试（守方 / 加减 / 慎换方 / 停药 / 十八反）
+  followup.test.mjs     19 个复诊守方测试（守方 / 加减 / 慎换方 / 停药 / 下一轮问诊 / 十八反）
   json-safe.test.mjs    4 个工具出口无损 JSON 测试
 ```
 
@@ -516,7 +519,7 @@ test/
 
 ```bash
 node scripts/check.mjs        # 24 项包结构检查
-node --test test/*.test.mjs   # 130 个测试
+node --test test/*.test.mjs   # 134 个测试
 node scripts/coverage-zhongzhong.mjs  # 张锡纯方 + 单方覆盖度
 ```
 
