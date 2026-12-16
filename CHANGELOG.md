@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.8
+
+- feat: **支持 `/zhongzhong` 后附 JSON 预填病历**。格式与内部 `case` 一致（patient / chief / duration / vitals / symptoms / tongue / pulse / notes / allergy / context / asked），示例与字段说明见 README。预填字段直接使用，不再重复询问。
+- feat: **`zhongzhong_consult` 跳过已采集内容**：根据病历已有字段、已答题目（`case.askedQuestions`）和已问选项（`case.asked`）过滤问诊卡；整张卡没有可选项时跳过。预填 JSON 未带 `askedQuestions` 时，由已有字段推导已问题目，避免把空值误当成未问。
+- feat: **资料齐全时直接辨证**：主诉、症状、舌象、脉象都有时，`consult` 不再弹 intake/symptoms/signs 重问，提示直接调用 `zhongzhong_differentiate`；一整批下发过的题目会记入 `askedQuestions`，再次进入同一阶段不重复问。
+- docs: 提示词、技能描述、工具说明与 README 新增 `/zhongzhong` 预填 JSON 规则；JSON 中已给出的字段与 `asked` 选项都视为已采集。
+- test: 新增 3 项（完整样例 JSON 不重问、`asked` 选项过滤、同阶段重复进入不重问），全量 142 项通过。
+
 ## 0.5.7
 
 - feat: **复诊先核对「是否按处方说明服用」**。`zhongzhong_followup` 新增 `fu_usage` 问题与 `adherence` / `usage` 参数，采集漏服、剂量/次数不对、煎法/服法不对、自行加服其他药等用法偏差。

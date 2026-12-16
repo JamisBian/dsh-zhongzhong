@@ -243,6 +243,86 @@ test('没有提问界面时退化为 manual', async () => {
   assert.match(result.text, /称呼/)
 })
 
+test('预填 JSON 病历：已问过的不再询问，资料直接使用', async () => {
+  const host = makeHost([])
+  apply(host.ctx)
+  const seed = {
+    patient: { name: '测试患者', age: 30, ageBand: '', sex: '男' },
+    chief: '反复咳嗽、咽痛，说话声音低微',
+    duration: '1–4周',
+    vitals: { tempC: 36.6, sbp: 120, dbp: 80, pulse: 75 },
+    symptoms: [
+      'tidal_fever', 'forgetfulness', 'numbness', 'qi_sinking',
+      'breathing_effort', 'chest_fullness', 'sighing', 'hypochondriac'
+    ],
+    tongue: ['tongue_pink', 'coat_white_greasy'],
+    pulse: ['pulse_slippery', 'pulse_rapid'],
+    notes: '',
+    allergy: '',
+    context: [],
+    asked: [
+      'tidal_fever', 'forgetfulness', 'numbness', 'tongue_pink',
+      'coat_white_greasy', 'pulse_slippery', 'pulse_rapid', 'qi_sinking', 'breathing_effort'
+    ]
+  }
+  const intake = await run(host, 'zhongzhong_consult', { stage: 'intake', case: seed })
+  assert.equal(intake.value.status, 'ok')
+  assert.equal(host.asked.length, 0, '预填资料已齐全，不应再弹 intake 问题')
+  assert.equal(intake.value.case.patient.name, '测试患者')
+  assert.equal(intake.value.case.patient.age, 30)
+  assert.equal(intake.value.case.vitals.sbp, 120)
+  assert.deepEqual(intake.value.case.tongue, ['tongue_pink', 'coat_white_greasy'])
+  assert.ok(intake.value.case.symptoms.includes('qi_sinking'))
+  assert.match(intake.value.message, /无需重复询问/)
+  assert.match(intake.value.message, /zhongzhong_differentiate/)
+  assert.ok(intake.value.case.askedQuestions.includes('tongue'))
+  assert.ok(intake.value.case.askedQuestions.includes('notes'))
+
+  const signs = await run(host, 'zhongzhong_consult', { stage: 'signs', case: seed })
+  assert.equal(signs.value.status, 'ok')
+  assert.equal(host.asked.length, 0, '体征与舌脉已提供，不应再问 signs')
+})
+
+test('预填 JSON：asked 选项与已填字段在补问时跳过', async () => {
+  const host = makeHost([])
+  delete host.ctx.userQuestions
+  apply(host.ctx)
+  const seed = {
+    patient: { name: '李四', age: 30, sex: '女' },
+    chief: '咳嗽',
+    symptoms: ['fever', 'cough'],
+    tongue: ['tongue_red'],
+    pulse: ['pulse_rapid'],
+    asked: ['fever', 'cough', 'sore_throat']
+  }
+
+  const symptoms = await run(host, 'zhongzhong_consult', { stage: 'symptoms', case: seed })
+  assert.equal(symptoms.value.status, 'manual')
+  const labels = symptoms.value.questions.flatMap((q) => q.options.map((o) => o.label))
+  for (const label of ['发热', '咳嗽', '咽痛']) {
+    assert.ok(!labels.includes(label), `已问过/已阳性选项不应再出现：${label}`)
+  }
+  assert.ok(symptoms.value.questions.some((q) => q.id === 'sym_cold_heat'))
+
+  const signs = await run(host, 'zhongzhong_consult', { stage: 'signs', case: seed })
+  const signIds = signs.value.questions.map((q) => q.id)
+  assert.ok(!signIds.includes('tongue'))
+  assert.ok(!signIds.includes('pulse'))
+  assert.ok(signIds.includes('sign_temp'))
+})
+
+test('同一阶段回答过的问题，再次进入不重复问', async () => {
+  const host = makeHost([intakeAnswers[0]])
+  apply(host.ctx)
+  const first = await run(host, 'zhongzhong_consult', { stage: 'intake' })
+  assert.equal(first.value.status, 'ok')
+  const askedCount = host.asked.length
+  const again = await run(host, 'zhongzhong_consult', { stage: 'intake', case: first.value.case })
+  assert.equal(again.value.status, 'ok')
+  assert.equal(host.asked.length, askedCount, '已问过的 intake 题不应重复弹出')
+  assert.match(again.value.message, /没有需要补问/)
+})
+
 test('方剂详情与剂量折算', async () => {
   const host = makeHost([])
   apply(host.ctx)

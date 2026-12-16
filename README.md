@@ -87,11 +87,37 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 - `differentiate` 内置置信度门槛：主症命中不足或最高匹配度 < 60% 时继续问；**前两方分差 <4% 且双方都达到最低匹配度时，不再强行二选一**，返回 `pair`，由开方工具分别出方。其余分差 <8%（高匹配 4%）继续鉴别。
 - 同一方族两首以上进前五时，先问家族鉴别题，再把答案折成「补充症状 + 加减权」。
 
+### 预填病历：`/zhongzhong` 后附 JSON
+
+可以不用逐题重问，直接在 `/zhongzhong` 后附一段已经采集好的病历 JSON（常放在代码块里）：
+
+```json
+{
+  "patient": { "name": "张三", "age": 38, "ageBand": "", "sex": "男" },
+  "chief": "咳嗽咽痛",
+  "duration": "2–3天",
+  "vitals": { "tempC": 37.8, "sbp": 120, "dbp": 80, "pulse": 82 },
+  "symptoms": ["fever", "sore_throat", "cough"],
+  "tongue": ["tongue_pink", "coat_thin_white"],
+  "pulse": ["pulse_float"],
+  "notes": "",
+  "allergy": "",
+  "context": [],
+  "asked": ["fever", "sore_throat", "cough", "tongue_pink"]
+}
+```
+
+- 字段与内部 `case` 一致；`symptoms` / `tongue` / `pulse` / `asked` 可以用内部 id，也可以用中文标签，工具会自动归一、去重。
+- JSON 中已经给出的姓名、年龄、性别、主诉、病程、体征、症状、舌脉、备注、过敏史、特殊情况**直接作为病历使用**，`zhongzhong_consult` 不再重复询问这些字段。
+- `asked` 表示已经问过/答过的选项 id：这些选项不会再出现在问诊卡里，辨证鉴别题也会跳过；没有列出的内容仍按流程补问。
+- 主诉、症状、舌象、脉象齐全时，模型会直接进入 `zhongzhong_differentiate`，不再机械地逐阶段重问；缺哪项才补问哪项。
+- 预填数据不能绕过危险信号、妊娠/基础病禁忌、文献门槛与患者确认；JSON 解析失败或字段不全时，只追问缺失项，不凭猜测补齐。
+
 ### 工具一览
 
 | 工具 | 作用 | 关键返回 |
 | --- | --- | --- |
-| `zhongzhong_consult` | 分阶段问诊（intake / symptoms / symptoms2 / signs）；副作用严重停药后用 `revisit` 开始下一轮问诊（只补新出现/变化） | 更新后的 `case`、病历摘要、下一阶段 |
+| `zhongzhong_consult` | 分阶段问诊（intake / symptoms / symptoms2 / signs）；支持 `/zhongzhong` 后附 JSON 预填病历（已给字段 / `asked` 选项不重问）；副作用严重停药后用 `revisit` 开始下一轮问诊（只补新出现/变化） | 更新后的 `case`、病历摘要、下一阶段 |
 | `zhongzhong_differentiate` | 三库统一方证匹配 + 方族鉴别 + 候选确认 | `decided` / `need_more` / `pair`（前两方 <4%） |
 | `zhongzhong_evidence` | 原文/原书主治核查 + 中文文献（经 dsh-tcm-lit 的 `tcm_lit_search`） | `supported` / `weak` / `modern-only` / `unsupported` / `unverified` / `high_match` |
 | `zhongzhong_formula` | 方剂详情（组成、折算、煎服法/用法、原文/原书主治、方论摘要；传 `full:true` 读原书方论全文） | Markdown 卡片 |
@@ -508,7 +534,7 @@ scripts/
   ...                   经方原有的解析/校准/覆盖脚本
 test/
   engine.test.mjs       28 个引擎测试（原经方）
-  flow.test.mjs         30 个流程测试（原经方）
+  flow.test.mjs         33 个流程测试（原经方 + JSON 预填病历）
   client.test.mjs       7 个客户端卡片测试
   zhongzhong.test.mjs   32 个张锡纯方/单方/统一引擎/方论全文测试
   literature.test.mjs   6 个现代文献检索测试（对接 tcm_lit_search）
@@ -521,7 +547,7 @@ test/
 
 ```bash
 node scripts/check.mjs        # 24 项包结构检查
-node --test test/*.test.mjs   # 139 个测试
+node --test test/*.test.mjs   # 142 个测试
 node scripts/coverage-zhongzhong.mjs  # 张锡纯方 + 单方覆盖度
 ```
 
