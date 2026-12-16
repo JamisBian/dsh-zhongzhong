@@ -180,17 +180,18 @@ test('提问映射：天数/疗效/副作用/具体表现能回填', () => {
   assert.deepEqual(state, { days: 2, effect: '略有好转', sideEffect: '中等', detail: ['腹泻/大便稀'] })
 })
 
-test('工具：缺信息先弹三问，回来后结论为守方', async () => {
+test('工具：缺信息先弹四问，回来后结论为守方', async () => {
   const host = makeHost([
     [
       { id: 'fu_days', selected: ['2 天'] },
       { id: 'fu_effect', selected: ['明显好转'] },
-      { id: 'fu_side', selected: ['轻微（能忍）'] }
+      { id: 'fu_side', selected: ['轻微（能忍）'] },
+      { id: 'fu_usage', selected: ['完全按处方说明服用'] }
     ]
   ])
   const { value } = await runTool(host, 'zhongzhong_followup', { case: guiCase(), formula: '桂枝汤' })
   assert.equal(host.asked.length, 1)
-  assert.deepEqual(host.asked[0].questions.map((q) => q.id), ['fu_days', 'fu_effect', 'fu_side'])
+  assert.deepEqual(host.asked[0].questions.map((q) => q.id), ['fu_days', 'fu_effect', 'fu_side', 'fu_usage'])
   assert.equal(value.status, 'continue')
   assert.equal(value.label, '守方（效不更方）')
   // 守方不重新出方，处方继续有效
@@ -206,6 +207,7 @@ test('工具：中等副作用带 modifications → 出「守方加减」处方�
     effect: '明显好转',
     side_effect: '中等',
     side_effect_detail: ['胃脘不适/恶心'],
+    adherence: '按说明',
     modifications: ['加陈皮 6g']
   })
   assert.equal(value.status, 'adjust')
@@ -223,6 +225,7 @@ test('工具：加减超过两味、或触犯十八反，直接拒绝出方', as
     effect: '明显好转',
     side_effect: '中等',
     side_effect_detail: ['胃脘不适/恶心'],
+    adherence: '按说明',
     modifications: ['加陈皮 6g', '加茯苓 12g', '加白术 12g']
   })
   assert.equal(tooMany.value.sheet, undefined)
@@ -235,6 +238,7 @@ test('工具：加减超过两味、或触犯十八反，直接拒绝出方', as
     effect: '明显好转',
     side_effect: '中等',
     side_effect_detail: ['胃脘不适/恶心'],
+    adherence: '按说明',
     modifications: ['加半夏 9g']
   })
   assert.equal(conflict.value.sheet, undefined)
@@ -245,7 +249,7 @@ test('工具：没有提问界面时返回 manual 与问题清单', async () => 
   const host = makeHost([], { withQuestions: false })
   const { value } = await runTool(host, 'zhongzhong_followup', { case: guiCase(), formula: '桂枝汤' })
   assert.equal(value.status, 'manual')
-  assert.equal(value.questions.length, 3)
+  assert.equal(value.questions.length, 4)
   assert.match(value.message, /ask_user_question/)
 })
 
@@ -258,7 +262,8 @@ test('工具：不复诊也能直接给结论；7 天疗程可用', async () => 
     course: 7,
     effect: '略有好转',
     side_effect: '轻微',
-    side_effect_detail: []
+    side_effect_detail: [],
+    adherence: '按说明'
   })
   assert.equal(value.status, 'continue')
   assert.equal(value.course, 7)
@@ -312,7 +317,8 @@ test('工具：严重副作用已采集的表现并入病历，并指向 revisit
     days: 2,
     effect: '明显好转',
     side_effect: '严重',
-    side_effect_detail: ['腹泻/大便稀']
+    side_effect_detail: ['腹泻/大便稀'],
+    adherence: '按说明'
   })
   assert.equal(value.status, 'stop')
   assert.equal(value.reconsult, true)
@@ -378,4 +384,101 @@ test('复诊问诊：没有提问界面时只返回复诊题清单', async () =>
   assert.equal(value.status, 'manual')
   assert.deepEqual(value.questions.map((q) => q.id), ['rv_worse', 'rv_new', 'rv_signs'])
   assert.ok(value.questions.every((q) => q.options.length > 0))
+})
+
+
+test('复诊问题：未按说明的用法选项能回填', () => {
+  const state = applyFollowupAnswers(
+    {},
+    [
+      {
+        id: 'fu_usage',
+        selected: ['剂量或次数与处方不同', '自行加服了其他药物或偏方'],
+        custom: '一天喝了两次'
+      }
+    ]
+  )
+  assert.equal(state.adherence, '未按说明')
+  assert.deepEqual(state.usage, [
+    '剂量或次数与处方不同',
+    '自行加服了其他药物或偏方',
+    '一天喝了两次'
+  ])
+
+  const unclear = applyFollowupAnswers({}, [{ id: 'fu_usage', selected: ['记不清/说不清'] }])
+  assert.equal(unclear.adherence, '不清楚')
+})
+
+test('未按说明服用：先纠正用法，不加减也不换方', () => {
+  const result = decideFollowup({
+    caseData: guiCase(),
+    formula: resolveFormula('桂枝汤'),
+    days: 2,
+    effect: '明显好转',
+    sideEffect: '中等',
+    detail: ['胃脘不适/恶心'],
+    adherence: '未按说明',
+    usage: ['剂量或次数与处方不同']
+  })
+  assert.equal(result.status, 'usage')
+  assert.equal(result.adjustment, undefined)
+  assert.equal(result.adherence, '未按说明')
+  assert.match(result.message, /纠正用法/)
+  assert.ok(result.reasons.some((reason) => reason.includes('不能直接归因')))
+  const text = followupMarkdown(result)
+  assert.match(text, /先核对用法/)
+  assert.match(text, /是否按方/)
+})
+
+test('未按说明 + 严重副作用：仍停药进下一轮，并注明可能是用法原因', () => {
+  const result = decideFollowup({
+    caseData: guiCase(),
+    formula: resolveFormula('桂枝汤'),
+    days: 2,
+    effect: '明显好转',
+    sideEffect: '严重',
+    detail: ['腹泻/大便稀'],
+    adherence: '未按说明',
+    usage: ['剂量或次数与处方不同']
+  })
+  assert.equal(result.status, 'stop')
+  assert.equal(result.reconsult, true)
+  assert.ok(result.reasons.some((reason) => reason.includes('用法偏差')))
+  assert.match(result.message, /本次未按处方说明服用/)
+  assert.match(result.message, /下一轮问诊/)
+})
+
+test('工具：未按说明服用时不生成加减处方笺', async () => {
+  const host = makeHost([])
+  const { value } = await runTool(host, 'zhongzhong_followup', {
+    case: guiCase(),
+    formula: '桂枝汤',
+    days: 2,
+    effect: '明显好转',
+    side_effect: '中等',
+    side_effect_detail: ['胃脘不适/恶心'],
+    adherence: '未按说明',
+    usage: ['剂量或次数与处方不同'],
+    modifications: ['加陈皮 6g']
+  })
+  assert.equal(value.status, 'usage')
+  assert.equal(value.sheet, undefined)
+  assert.match(value.markdown, /先核对用法/)
+})
+
+test('工具：用法未提供时先弹 fu_usage，按说明后才进入加减', async () => {
+  const host = makeHost([[{ id: 'fu_usage', selected: ['完全按处方说明服用'] }]])
+  const { value } = await runTool(host, 'zhongzhong_followup', {
+    case: guiCase(),
+    formula: '桂枝汤',
+    days: 2,
+    effect: '明显好转',
+    side_effect: '中等',
+    side_effect_detail: ['胃脘不适/恶心'],
+    modifications: ['加陈皮 6g']
+  })
+  assert.equal(host.asked.length, 1)
+  assert.deepEqual(host.asked[0].questions.map((q) => q.id), ['fu_usage'])
+  assert.equal(value.status, 'adjust')
+  assert.ok(value.sheet !== undefined)
 })
