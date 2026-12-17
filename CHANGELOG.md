@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.12
+
+- fix: **打通方族 boost 的分数口径**。`case.js` 新增 `boosts` / `familyAnswers` / `selectedFormula` 状态；`rankFormulas` 默认读取 `case.boosts`，`scoreFormulaWithBoosts` 统一给 `evidence`、高匹配度例外与 `prescribe` 使用，选方、证据核查、开方不再各自算一套分数。
+- fix: **方族答案与选方结果写回 case**。方族鉴别题答案写入 `familyAnswers`、问题记入 `askedQuestions`；`choose_formula` 选择写入 `selectedFormula`；`choose_near_tie` 通过新参数 `selected_formula` 回传并写回。同一份病历重入时不再重复问方族题、选方卡或二选一。
+- docs: 提示词、README、工具描述同步 boost 持久化与 `selected_formula` 用法。
+- test: 新增 3 项（方族 boost 持久化与 evidence/highMatch 同口径、接近双选选择写回与重入、病历状态合并）；全量 149 项通过。
+
 ## 0.5.11
 
 - feat: **数据层保留原书 `usage`，并生成结构化 `usageRules`**。新增 `lib/engine/usage-rules.js`，把「胁下撑胀，或兼疼者，加龙骨、牡蛎各五钱」这类方后加减解析为 `{ condition, symptoms, add, remove, replace, double, modify, text }`；支持加药、去药、以 A 易 B、倍量（含「甘草须加倍」）。`scripts/gen-zhongzhong.mjs` 生成方剂时写入 `usage` 与 `usageRules`。

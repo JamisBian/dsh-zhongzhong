@@ -85,7 +85,8 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 - 症状九组、舌象、脉象、特殊情况、方族鉴别题，以及讨论卡的依据来源/担心点、候选方卡，都带「以上都没有」兜底；没有该组情况就选它，不要硬选。
 - 任何一步返回 `manual`（当前没有提问界面）时，把返回的 `questions` 交给 `ask_user_question` 代问，答案并回 `case` 后继续。
 - `differentiate` 内置置信度门槛：主症命中不足或最高匹配度 < 60% 时继续问；**前两方分差 <4% 且双方都达到最低匹配度时，不再强行二选一**，返回 `pair`，由开方工具分别出方。其余分差 <8%（高匹配 4%）继续鉴别。
-- 同一方族两首以上进前五时，先问家族鉴别题，再把答案折成「补充症状 + 加减权」。
+- 同一方族两首以上进前五时，先问家族鉴别题，再把答案折成「补充症状 + 加减权」。**方族答案写入 `case.familyAnswers`，boost 写入 `case.boosts`；重入时直接沿用，不再重复问方族题或选方卡。**
+- `case.boosts` 会被 `differentiate`、`evidence`、高匹配度例外与 `prescribe` 共同使用；选方、证据核查、开方算的是同一个分数。
 
 ### 预填病历：`/zhongzhong` 后附 JSON
 
@@ -117,7 +118,7 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 
 所有拿到病历的 `zhongzhong_*` 工具返回都会多一个 `final_data` 字段，并在模型可见输出末尾附上「最终数据（输入格式）」JSON 代码块：
 
-- 字段与 `/zhongzhong` 输入 JSON 一致：`patient` / `chief` / `duration` / `vitals` / `symptoms` / `tongue` / `pulse` / `notes` / `allergy` / `context` / `asked`，并完整保留 `worsened`、`askedQuestions` 等内部状态。
+- 字段与 `/zhongzhong` 输入 JSON 一致：`patient` / `chief` / `duration` / `vitals` / `symptoms` / `tongue` / `pulse` / `notes` / `allergy` / `context` / `asked`，并完整保留 `worsened`、`askedQuestions`、`boosts`、`familyAnswers`、`selectedFormula` 等内部状态。
 - 空数组、空字符串、`null` 都会保留，症状与舌脉仍用内部 id；内部字段不能删除或清空，否则下次复用同一病历时可能重复问诊或得到不同结果。
 - 技能提示词要求模型在**最终答复末尾**原样复制最近一次工具返回的 `final_data` 代码块，供外部采集系统接续使用；把该 `final_data` 原样作为 `case` 传回，问诊跳过与辨证结果可复现。
 - 只查方剂详情等不涉及病历的工具不附最终数据。
@@ -127,10 +128,10 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 | 工具 | 作用 | 关键返回 |
 | --- | --- | --- |
 | `zhongzhong_consult` | 分阶段问诊（intake / symptoms / symptoms2 / signs）；支持 `/zhongzhong` 后附 JSON 预填病历（已给字段 / `asked` 选项不重问）；副作用严重停药后用 `revisit` 开始下一轮问诊（只补新出现/变化） | 更新后的 `case`、病历摘要、下一阶段 |
-| `zhongzhong_differentiate` | 三库统一方证匹配 + 方族鉴别 + 候选确认 | `decided` / `need_more` / `pair`（前两方 <4%） |
+| `zhongzhong_differentiate` | 三库统一方证匹配 + 方族鉴别 + 候选确认；方族答案、boost、选方结果写回 `case`，重入不重复问 | `decided` / `need_more` / `pair`（前两方 <4%） |
 | `zhongzhong_evidence` | 原文/原书主治核查 + 中文文献（经 dsh-tcm-lit 的 `tcm_lit_search`） | `supported` / `weak` / `modern-only` / `unsupported` / `unverified` / `high_match` |
 | `zhongzhong_formula` | 方剂详情（组成、折算、煎服法/用法、原文/原书主治、方论摘要；传 `full:true` 读原书方论全文） | Markdown 卡片 |
-| `zhongzhong_prescribe` | 红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺；按症状自动应用原书方后加减（`usageRules`）；支持合方与医师口令 | `prescribed` / `choose` / `blocked` / `emergency` / `declined` / `change` |
+| `zhongzhong_prescribe` | 红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺；接近双选后传 `selected_formula` 写回选择；按症状自动应用原书方后加减（`usageRules`）；支持合方与医师口令 | `prescribed` / `choose` / `blocked` / `emergency` / `declined` / `change` |
 | `zhongzhong_followup` | 复诊守方：问清已服天数/疗效/副作用/是否按方服用 → 用法核对 / 守方 / 原方加减 1–2 味 / 慎换方 / 停药；副作用严重时转 `revisit` 下一轮问诊 | `continue` / `adjust` / `switch` / `stop`（严重副作用另带 `reconsult=true`）/ `usage`，含加减方向与换方风险清单 |
 | `zhongzhong_discuss` | 质疑应对（守正答辩） | `maintain`（三层依据）/ `revise`（认错改方） |
 | `zhongzhong_export` | 病案导出为 Markdown，同患者复诊追加 | 文件路径、字节数、预览 |
@@ -147,6 +148,7 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 
 - 例外只放宽「文献门槛」：急诊红旗、妊娠/基础病禁忌、毒性药警示、患者确认**都不放宽**。
 - 接近双选**不做合方**；`candidates` 是两首独立处方，开方工具不会把两方药味叠在一起。
+- 患者选定后，用 `selected_formula` 再调用 `zhongzhong_prescribe`；工具会把选择写回 `case.selectedFormula` 并直接返回该方处方笺，重入时不再重复二选一。
 
 ### 复诊守方（效不更方）
 
@@ -550,8 +552,8 @@ scripts/
   demo-zhongzhong.mjs   命令行演示（张锡纯：升陷汤）
   ...                   经方原有的解析/校准/覆盖脚本
 test/
-  engine.test.mjs       28 个引擎测试（原经方）
-  flow.test.mjs         35 个流程测试（原经方 + JSON 预填病历 + 最终数据 + 方后加减）
+  engine.test.mjs       29 个引擎测试（原经方）
+  flow.test.mjs         37 个流程测试（原经方 + JSON 预填病历 + 最终数据 + 方后加减 + 方族boost）
   client.test.mjs       7 个客户端卡片测试
   zhongzhong.test.mjs   34 个张锡纯方/单方/统一引擎/方论全文/方后加减测试
   literature.test.mjs   6 个现代文献检索测试（对接 tcm_lit_search）
@@ -564,7 +566,7 @@ test/
 
 ```bash
 node scripts/check.mjs        # 24 项包结构检查
-node --test test/*.test.mjs   # 146 个测试
+node --test test/*.test.mjs   # 149 个测试
 node scripts/coverage-zhongzhong.mjs  # 张锡纯方 + 单方覆盖度
 ```
 

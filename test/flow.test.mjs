@@ -341,7 +341,10 @@ test('最终数据输出：按输入 JSON 字段格式，完整保留内部状�
     context: [],
     asked: ['fever'],
     askedQuestions: ['intake'],
-    worsened: ['headache']
+    worsened: ['headache'],
+    boosts: { zz_03_03: 0.24 },
+    familyAnswers: [{ id: 'family_zz_shengxian', selected: ['胸口和两胁胀闷，爱叹气，情绪一不好就加重'] }],
+    selectedFormula: { id: 'zz_03_03', name: '理郁升陷汤', source: 'differentiate', score: 0.81 }
   }
   const expected = {
     patient: { name: '张三', age: 35, ageBand: '', sex: '男' },
@@ -356,7 +359,10 @@ test('最终数据输出：按输入 JSON 字段格式，完整保留内部状�
     context: [],
     asked: ['fever'],
     worsened: ['headache'],
-    askedQuestions: ['intake']
+    askedQuestions: ['intake'],
+    boosts: { zz_03_03: 0.24 },
+    familyAnswers: [{ id: 'family_zz_shengxian', selected: ['胸口和两胁胀闷，爱叹气，情绪一不好就加重'] }],
+    selectedFormula: { id: 'zz_03_03', name: '理郁升陷汤', source: 'differentiate', score: 0.81 }
   }
 
   const evidence = await run(host, 'zhongzhong_evidence', {
@@ -368,12 +374,16 @@ test('最终数据输出：按输入 JSON 字段格式，完整保留内部状�
   assert.deepEqual(evidence.value.final_data, expected)
   assert.deepEqual(Object.keys(evidence.value.final_data), [
     'patient', 'chief', 'duration', 'vitals', 'symptoms',
-    'tongue', 'pulse', 'notes', 'allergy', 'context', 'asked', 'worsened', 'askedQuestions'
+    'tongue', 'pulse', 'notes', 'allergy', 'context', 'asked', 'worsened', 'askedQuestions',
+    'boosts', 'familyAnswers', 'selectedFormula'
   ])
   assert.deepEqual(Object.keys(evidence.value.final_data.patient), ['name', 'age', 'ageBand', 'sex'])
   assert.deepEqual(Object.keys(evidence.value.final_data.vitals), ['tempC', 'sbp', 'dbp', 'pulse'])
   assert.deepEqual(evidence.value.final_data.worsened, ['headache'])
   assert.deepEqual(evidence.value.final_data.askedQuestions, ['intake'])
+  assert.deepEqual(evidence.value.final_data.boosts, { zz_03_03: 0.24 })
+  assert.deepEqual(evidence.value.final_data.familyAnswers[0].id, 'family_zz_shengxian')
+  assert.deepEqual(evidence.value.final_data.selectedFormula.id, 'zz_03_03')
   assert.match(evidence.text, /### 最终数据（输入格式）/)
   assert.ok(evidence.text.includes(JSON.stringify(expected)))
 
@@ -389,6 +399,112 @@ test('最终数据输出：按输入 JSON 字段格式，完整保留内部状�
   const formula = await run(host, 'zhongzhong_formula', { name: '桂枝汤' })
   assert.equal(formula.value.final_data, undefined)
   assert.doesNotMatch(formula.text, /最终数据（输入格式）/)
+})
+
+test('方族 boost 持久化：evidence/highMatch 共用，重入不再重复问', async () => {
+  const host = makeHost([
+    [{ id: 'family_zz_shengxian', selected: ['胸口和两胁胀闷，爱叹气，情绪一不好就加重'] }],
+    [{ id: 'choose_formula', selected: ['理郁升陷汤（推荐）'] }],
+    [{ id: 'confirm_prescribe', selected: ['确认开方'] }]
+  ])
+  apply(host.ctx)
+  const seed = {
+    patient: { name: '测试患者', age: 18, ageBand: '', sex: '男' },
+    chief: '声音低微，说话卡顿',
+    duration: '半年以上',
+    vitals: { tempC: 36.6, sbp: 120, dbp: 80, pulse: 75 },
+    symptoms: [
+      'tidal_fever', 'forgetfulness', 'numbness', 'qi_sinking',
+      'breathing_effort', 'chest_fullness', 'sighing', 'hypochondriac'
+    ],
+    tongue: ['tongue_pink', 'coat_white_greasy'],
+    pulse: ['pulse_slippery', 'pulse_rapid'],
+    notes: '',
+    allergy: '',
+    context: [],
+    asked: [
+      'tidal_fever', 'forgetfulness', 'numbness', 'tongue_pink',
+      'coat_white_greasy', 'pulse_slippery', 'pulse_rapid', 'qi_sinking', 'breathing_effort'
+    ]
+  }
+  const diff = await run(host, 'zhongzhong_differentiate', { case: seed })
+  assert.equal(diff.value.status, 'decided', diff.value.message)
+  assert.equal(diff.value.chosen.name, '理郁升陷汤')
+  assert.equal(diff.value.chosen.coverage, '81%')
+  assert.equal(diff.value.case.boosts.zz_03_03, 0.24)
+  assert.ok(diff.value.case.boosts.zz_03_01 < 0)
+  assert.equal(diff.value.case.familyAnswers[0].id, 'family_zz_shengxian')
+  assert.deepEqual(diff.value.case.familyAnswers[0].selected, ['胸口和两胁胀闷，爱叹气，情绪一不好就加重'])
+  assert.ok(diff.value.case.askedQuestions.includes('family_zz_shengxian'))
+  assert.ok(diff.value.case.askedQuestions.includes('choose_formula'))
+  assert.equal(diff.value.case.selectedFormula.id, 'zz_03_03')
+
+  const askedBefore = host.asked.length
+  const again = await run(host, 'zhongzhong_differentiate', { case: diff.value.case })
+  assert.equal(again.value.status, 'decided', again.value.message)
+  assert.equal(again.value.chosen.name, '理郁升陷汤')
+  assert.equal(host.asked.length, askedBefore, '已选方重入不应重复弹方族题或选方卡')
+
+  const evidence = await run(host, 'zhongzhong_evidence', {
+    case: diff.value.case,
+    formula: '理郁升陷汤',
+    online: false
+  })
+  assert.equal(evidence.value.verdict, 'supported', evidence.value.message)
+  assert.equal(evidence.value.coverage, '81%')
+  assert.equal(evidence.value.high_match.eligible, true)
+  assert.equal(evidence.value.high_match.top.id, 'zz_03_03')
+
+  const prescribed = await run(host, 'zhongzhong_prescribe', {
+    case: diff.value.case,
+    formula: '理郁升陷汤',
+    online: false
+  })
+  assert.equal(prescribed.value.status, 'prescribed', prescribed.value.message)
+  assert.equal(prescribed.value.sheet.formula.name, '理郁升陷汤')
+})
+
+test('接近双选选择写回 case：selected_formula 后不再重复二选一', async () => {
+  const host = makeHost([])
+  apply(host.ctx)
+  const caseData = {
+    patient: { name: '测试患者', age: 35, sex: '男' },
+    chief: '头痛发热、项背拘紧',
+    symptoms: ['头痛', '发热', '自汗', '恶风', '颈项强痛'],
+    pulse: ['浮']
+  }
+  const diff = await run(host, 'zhongzhong_differentiate', { case: caseData })
+  assert.equal(diff.value.status, 'decided', diff.value.message)
+  assert.ok(diff.value.pair !== undefined)
+  const name = diff.value.pair.a.name
+  const first = await run(host, 'zhongzhong_prescribe', {
+    case: diff.value.case,
+    formula: name,
+    online: false
+  })
+  assert.equal(first.value.status, 'choose', first.value.message)
+  assert.equal(first.value.candidates.length, 2)
+  const chosenName = first.value.candidates[0].name
+
+  const selected = await run(host, 'zhongzhong_prescribe', {
+    case: diff.value.case,
+    formula: chosenName,
+    selected_formula: chosenName,
+    online: false
+  })
+  assert.equal(selected.value.status, 'prescribed', selected.value.message)
+  assert.equal(selected.value.sheet.formula.name, chosenName)
+  assert.ok(selected.value.case.askedQuestions.includes('choose_near_tie'))
+  assert.equal(selected.value.case.selectedFormula.name, chosenName)
+  assert.equal(selected.value.case.selectedFormula.source, 'prescribe_near_tie')
+
+  const reuse = await run(host, 'zhongzhong_prescribe', {
+    case: selected.value.case,
+    formula: chosenName,
+    online: false
+  })
+  assert.equal(reuse.value.status, 'prescribed', reuse.value.message)
+  assert.equal(reuse.value.sheet.formula.name, chosenName)
 })
 
 test('开方工具：胁肋胀满自动应用原书方后加减（龙骨、牡蛎）', async () => {

@@ -113,6 +113,27 @@ test('小柴胡汤证：少阳', () => {
   assert.equal(inferSix(c).channel, '少阳')
 })
 
+test('病历持久化：方族 boost、方族答案与已选方都可合并保留', () => {
+  const c = mergeCase(
+    normalizeCase({
+      boosts: { a: 0.1 },
+      familyAnswers: [{ id: 'family_1', selected: ['第一项'] }],
+      selectedFormula: { id: 'formula_a', name: '甲方', source: 'differentiate', score: 0.8 }
+    }),
+    {
+      boosts: { a: 0.2, b: -0.1 },
+      familyAnswers: [{ id: 'family_1', selected: ['第二项'] }],
+      selectedFormula: { name: '乙方' }
+    }
+  )
+  assert.ok(Math.abs(c.boosts.a - 0.3) < 1e-9)
+  assert.equal(c.boosts.b, -0.1)
+  assert.equal(c.familyAnswers.length, 1)
+  assert.deepEqual(c.familyAnswers[0], { id: 'family_1', selected: ['第二项'] })
+  assert.equal(c.selectedFormula.name, '乙方')
+  assert.equal(c.selectedFormula.id, undefined)
+})
+
 test('信息不足时不给方', () => {
   const c = normalizeCase({
     patient: { name: '王五', age: 30, sex: '男' },
