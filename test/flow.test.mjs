@@ -275,6 +275,8 @@ test('预填 JSON 病历：已问过的不再询问，资料直接使用', async
   assert.ok(intake.value.case.symptoms.includes('qi_sinking'))
   assert.match(intake.value.message, /无需重复询问/)
   assert.match(intake.value.message, /zhongzhong_differentiate/)
+  assert.deepEqual(intake.value.final_data.patient, { name: '测试患者', age: 30, ageBand: '', sex: '男' })
+  assert.match(intake.text, /### 最终数据（输入格式）/)
   assert.ok(intake.value.case.askedQuestions.includes('tongue'))
   assert.ok(intake.value.case.askedQuestions.includes('notes'))
 
@@ -321,6 +323,61 @@ test('同一阶段回答过的问题，再次进入不重复问', async () => {
   assert.equal(again.value.status, 'ok')
   assert.equal(host.asked.length, askedCount, '已问过的 intake 题不应重复弹出')
   assert.match(again.value.message, /没有需要补问/)
+})
+
+test('最终数据输出：按输入 JSON 字段格式，不含内部状态', async () => {
+  const host = makeHost([])
+  apply(host.ctx)
+  const caseData = {
+    patient: { name: '张三', age: 35, sex: '男' },
+    chief: '感冒后头痛发热',
+    duration: '2天',
+    vitals: { tempC: 37.8, sbp: 120, dbp: 80, pulse: 82 },
+    symptoms: ['aversion_wind', 'fever', 'spontaneous_sweat', 'headache'],
+    tongue: ['tongue_pink', 'coat_thin_white'],
+    pulse: ['pulse_float', 'pulse_weak'],
+    notes: '',
+    allergy: '',
+    context: [],
+    asked: ['fever'],
+    askedQuestions: ['intake'],
+    worsened: ['headache']
+  }
+  const expected = {
+    patient: { name: '张三', age: 35, ageBand: '', sex: '男' },
+    chief: '感冒后头痛发热',
+    duration: '2天',
+    vitals: { tempC: 37.8, sbp: 120, dbp: 80, pulse: 82 },
+    symptoms: ['aversion_wind', 'fever', 'spontaneous_sweat', 'headache'],
+    tongue: ['tongue_pink', 'coat_thin_white'],
+    pulse: ['pulse_float', 'pulse_weak'],
+    notes: '',
+    allergy: '',
+    context: [],
+    asked: ['fever']
+  }
+
+  const evidence = await run(host, 'zhongzhong_evidence', {
+    case: caseData,
+    formula: '桂枝汤',
+    online: false
+  })
+  assert.equal(evidence.value.status, 'ok')
+  assert.deepEqual(evidence.value.final_data, expected)
+  assert.deepEqual(Object.keys(evidence.value.final_data), [
+    'patient', 'chief', 'duration', 'vitals', 'symptoms',
+    'tongue', 'pulse', 'notes', 'allergy', 'context', 'asked'
+  ])
+  assert.deepEqual(Object.keys(evidence.value.final_data.patient), ['name', 'age', 'ageBand', 'sex'])
+  assert.deepEqual(Object.keys(evidence.value.final_data.vitals), ['tempC', 'sbp', 'dbp', 'pulse'])
+  assert.ok(!('askedQuestions' in evidence.value.final_data))
+  assert.ok(!('worsened' in evidence.value.final_data))
+  assert.match(evidence.text, /### 最终数据（输入格式）/)
+  assert.ok(evidence.text.includes(JSON.stringify(expected)))
+
+  const formula = await run(host, 'zhongzhong_formula', { name: '桂枝汤' })
+  assert.equal(formula.value.final_data, undefined)
+  assert.doesNotMatch(formula.text, /最终数据（输入格式）/)
 })
 
 test('方剂详情与剂量折算', async () => {

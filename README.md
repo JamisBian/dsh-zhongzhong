@@ -113,6 +113,15 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 - 主诉、症状、舌象、脉象齐全时，模型会直接进入 `zhongzhong_differentiate`，不再机械地逐阶段重问；缺哪项才补问哪项。
 - 预填数据不能绕过危险信号、妊娠/基础病禁忌、文献门槛与患者确认；JSON 解析失败或字段不全时，只追问缺失项，不凭猜测补齐。
 
+### 最终数据输出
+
+所有拿到病历的 `zhongzhong_*` 工具返回都会多一个 `final_data` 字段，并在模型可见输出末尾附上「最终数据（输入格式）」JSON 代码块：
+
+- 字段与 `/zhongzhong` 输入 JSON 完全一致：`patient` / `chief` / `duration` / `vitals` / `symptoms` / `tongue` / `pulse` / `notes` / `allergy` / `context` / `asked`。
+- 不包含 `askedQuestions`、`worsened` 等内部状态；空数组、空字符串、`null` 都会保留，症状与舌脉仍用内部 id。
+- 技能提示词要求模型在**最终答复末尾**原样复制最近一次工具返回的 `final_data` 代码块，供外部采集系统接续使用。
+- 只查方剂详情等不涉及病历的工具不附最终数据。
+
 ### 工具一览
 
 | 工具 | 作用 | 关键返回 |
@@ -534,7 +543,7 @@ scripts/
   ...                   经方原有的解析/校准/覆盖脚本
 test/
   engine.test.mjs       28 个引擎测试（原经方）
-  flow.test.mjs         33 个流程测试（原经方 + JSON 预填病历）
+  flow.test.mjs         34 个流程测试（原经方 + JSON 预填病历 + 最终数据）
   client.test.mjs       7 个客户端卡片测试
   zhongzhong.test.mjs   32 个张锡纯方/单方/统一引擎/方论全文测试
   literature.test.mjs   6 个现代文献检索测试（对接 tcm_lit_search）
@@ -547,7 +556,7 @@ test/
 
 ```bash
 node scripts/check.mjs        # 24 项包结构检查
-node --test test/*.test.mjs   # 142 个测试
+node --test test/*.test.mjs   # 143 个测试
 node scripts/coverage-zhongzhong.mjs  # 张锡纯方 + 单方覆盖度
 ```
 

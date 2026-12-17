@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.9
+
+- feat: **工具输出附最终数据**。`case.js` 新增 `finalCaseData()`，按 `/zhongzhong` 输入 JSON 的字段格式序列化病历（patient / chief / duration / vitals / symptoms / tongue / pulse / notes / allergy / context / asked），不包含 `askedQuestions`、`worsened` 等内部状态。
+- feat: **所有拿到病历的工具返回自动带 `final_data`**，并在模型可见输出末尾追加「最终数据（输入格式）」JSON 代码块；`evidence` / `prescribe` / `export` 等不改写 case 的工具回退使用入参 case，保证最后一步也能拿到完整数据。
+- docs: 提示词新增「最终数据输出」硬性规则，要求模型每次最终答复末尾原样复制最近一次 `final_data` 代码块；技能描述、README 同步说明。
+- test: 新增 1 项（最终数据字段顺序、空值保留、排除内部状态、渲染代码块；无 case 的方剂详情不附），全量 143 项通过。
+
 ## 0.5.8
 
 - feat: **支持 `/zhongzhong` 后附 JSON 预填病历**。格式与内部 `case` 一致（patient / chief / duration / vitals / symptoms / tongue / pulse / notes / allergy / context / asked），示例与字段说明见 README。预填字段直接使用，不再重复询问。
