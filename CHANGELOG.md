@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.11
+
+- feat: **数据层保留原书 `usage`，并生成结构化 `usageRules`**。新增 `lib/engine/usage-rules.js`，把「胁下撑胀，或兼疼者，加龙骨、牡蛎各五钱」这类方后加减解析为 `{ condition, symptoms, add, remove, replace, double, modify, text }`；支持加药、去药、以 A 易 B、倍量（含「甘草须加倍」）。`scripts/gen-zhongzhong.mjs` 生成方剂时写入 `usage` 与 `usageRules`。
+- feat: **其他方剂同样自动应用方后加减**。26 首方解析出 35 条规则，其中 20 首方、26 条规则有明确证候映射，`buildSheet` / `zhongzhong_prescribe` 会按症状把药物并入处方组成表，并在加减行与 `sheet.usageApplications` 标注。除理郁升陷汤（胁肋胀满 → 龙骨、牡蛎）外，还包括升陷汤、十全育真汤、玉烛汤、宣解汤、加味小柴胡汤、清带汤等。复诊条件、症状库无法区分的细分证候不自动应用。
+- fix: 药名表补入 `苦参`（清带汤「单赤带」加味用）。
+- docs: 提示词、方剂详情与 README 同步 `usage` / `usageRules` 与自动应用规则。
+- test: 新增 3 项（数据/规则解析与 buildSheet 自动加味；zhongzhong_prescribe 端到端「胁肋胀满 → 龙骨、牡蛎」；其他方剂的加/去/倍量/替换自动应用），全量 146 项通过。
+
 ## 0.5.10
 
 - fix: **`final_data` 保留完整内部状态**。`finalCaseData()` 改为返回完整归一化病历，不再剥离 `worsened`、`askedQuestions` 等字段；下次把同一份数据作为 `case` 传回时，已问内容与辨证结果可完全复现。

@@ -18,6 +18,7 @@ import { ALL_ITEMS, TONGUE, PULSE, labelOf } from '../lib/data/symptoms.js'
 import { canonicalHerb } from '../lib/data/herbs.js'
 import { ZHONGZHONG_CALIBRATION } from '../lib/data/zhongzhong-calibrated.js'
 import { DANFANG_CALIBRATION } from '../lib/data/danfang-calibrated.js'
+import { parseUsageRules } from '../lib/engine/usage-rules.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const data = JSON.parse(readFileSync(join(root, 'data/zhongzhong-index.json'), 'utf8'))
@@ -561,6 +562,8 @@ const formulas = data.formulas.map((f) => {
     chapter: f.section,
     composition,
     decoction: decoctionOf(f, route === 'external').replace(/\t/g, ' ').replace(/\u3000+/g, ' '),
+    usage: String(f.usage ?? '').replace(/\t/g, ' ').replace(/\u3000+/g, ' ').trim(),
+    usageRules: parseUsageRules(f.usage),
     pattern: patternOf(f, calibration),
     brief: briefOf(f),
     explanation: String(f.explanation ?? '').replace(/\t/g, ' ').replace(/^[　\s]+/, ''),

@@ -130,7 +130,7 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 | `zhongzhong_differentiate` | 三库统一方证匹配 + 方族鉴别 + 候选确认 | `decided` / `need_more` / `pair`（前两方 <4%） |
 | `zhongzhong_evidence` | 原文/原书主治核查 + 中文文献（经 dsh-tcm-lit 的 `tcm_lit_search`） | `supported` / `weak` / `modern-only` / `unsupported` / `unverified` / `high_match` |
 | `zhongzhong_formula` | 方剂详情（组成、折算、煎服法/用法、原文/原书主治、方论摘要；传 `full:true` 读原书方论全文） | Markdown 卡片 |
-| `zhongzhong_prescribe` | 红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺；支持合方与医师口令 | `prescribed` / `choose` / `blocked` / `emergency` / `declined` / `change` |
+| `zhongzhong_prescribe` | 红旗筛查 → 文献复核/高匹配例外 → 接近双选或患者确认 → 处方笺；按症状自动应用原书方后加减（`usageRules`）；支持合方与医师口令 | `prescribed` / `choose` / `blocked` / `emergency` / `declined` / `change` |
 | `zhongzhong_followup` | 复诊守方：问清已服天数/疗效/副作用/是否按方服用 → 用法核对 / 守方 / 原方加减 1–2 味 / 慎换方 / 停药；副作用严重时转 `revisit` 下一轮问诊 | `continue` / `adjust` / `switch` / `stop`（严重副作用另带 `reconsult=true`）/ `usage`，含加减方向与换方风险清单 |
 | `zhongzhong_discuss` | 质疑应对（守正答辩） | `maintain`（三层依据）/ `revise`（认错改方） |
 | `zhongzhong_export` | 病案导出为 Markdown，同患者复诊追加 | 文件路径、字节数、预览 |
@@ -198,7 +198,15 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 | 定方前 | `zhongzhong_formula({ name: "升陷汤", full: true })`；不传 `full` 只给 600 字摘要，并标出总字数 |
 | 定方后 | `zhongzhong_prescribe({ ..., full_explanation: true })`，处方笺末尾附「原书方论（全文）」；默认只附 400 字摘要与字数提示 |
 
-方论是**理法与治验的旁证**，不是加减配方表：不要从案里倒推克数、不要拼出一首书上没有的方。可用的加减仍只有两处——原书方后法（`usage`，32 首有明确加/减/去）与复诊守方（≤2 味 + 十八反核查）。
+方论是**理法与治验的旁证**，不是加减配方表：不要从案里倒推克数、不要拼出一首书上没有的方。可用的加减仍只有两处——原书方后法（`usage` / `usageRules`）与复诊守方（≤2 味 + 十八反核查）。
+
+### 方后加减：保留 usage 并按症状自动应用
+
+- **数据层**：生成方剂时保留解析出的原书 `usage`，并整理成结构化 `usageRules`：`{ condition, symptoms, add, remove, replace, double, modify, text }`。目前 26 首方解析出 35 条规则，覆盖加药、去药、替换（“以 A 易 B”）与倍量（“倍某药 / 须加倍”）。
+- **开方层**：`buildSheet` / `zhongzhong_prescribe` 会按 `case.symptoms` 自动匹配并应用规则。20 首方、26 条规则有明确证候映射；例如 [理郁升陷汤的 `usage`](lib/data/formulas-zhongzhong-1.js#L2007) 写着“胁下撑胀，或兼疼者，加龙骨、牡蛎（皆不用）各五钱”；病历含 `hypochondriac`（胁肋胀满疼痛）时，龙骨、牡蛎会自动进入处方组成表，并在加减行与 `sheet.usageApplications` 里标注。
+- 同类规则也会自动应用：升陷汤 `qi_sinking → 人参、山萸肉`；十全育真汤 `wheezing → 山药倍量、加牛蒡子`；玉烛汤 `汗多 → 茵陈易柴胡、加山萸肉`；宣解汤 `滑泻 → 甘草加倍`；加味小柴胡汤 `疟初起 → 去党参、鳖甲`；清带汤 `单白带 / 单赤带 → 对应加味`。
+- **保守边界**：只自动应用证候映射明确的规则；“服数剂后”“病未全愈”等复诊条件、以及现有问诊选项无法区分的细分证候（如单赤痢 / 单白痢 / 血痢）不自动应用，保留为原书参考，避免误加。
+- 模型显式传入的 `modifications` 会与自动规则合并去重；已自动应用的药不必重复传。
 
 ---
 
@@ -543,9 +551,9 @@ scripts/
   ...                   经方原有的解析/校准/覆盖脚本
 test/
   engine.test.mjs       28 个引擎测试（原经方）
-  flow.test.mjs         34 个流程测试（原经方 + JSON 预填病历 + 最终数据）
+  flow.test.mjs         35 个流程测试（原经方 + JSON 预填病历 + 最终数据 + 方后加减）
   client.test.mjs       7 个客户端卡片测试
-  zhongzhong.test.mjs   32 个张锡纯方/单方/统一引擎/方论全文测试
+  zhongzhong.test.mjs   34 个张锡纯方/单方/统一引擎/方论全文/方后加减测试
   literature.test.mjs   6 个现代文献检索测试（对接 tcm_lit_search）
   policy.test.mjs       8 个开方策略测试（高匹配例外 / 接近双选）
   followup.test.mjs     24 个复诊守方测试（用法核对 / 守方 / 加减 / 慎换方 / 停药 / 下一轮问诊 / 十八反）
@@ -556,7 +564,7 @@ test/
 
 ```bash
 node scripts/check.mjs        # 24 项包结构检查
-node --test test/*.test.mjs   # 143 个测试
+node --test test/*.test.mjs   # 146 个测试
 node scripts/coverage-zhongzhong.mjs  # 张锡纯方 + 单方覆盖度
 ```
 

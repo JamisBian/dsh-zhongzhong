@@ -391,6 +391,30 @@ test('最终数据输出：按输入 JSON 字段格式，完整保留内部状�
   assert.doesNotMatch(formula.text, /最终数据（输入格式）/)
 })
 
+test('开方工具：胁肋胀满自动应用原书方后加减（龙骨、牡蛎）', async () => {
+  const host = makeHost([[{ id: 'confirm_prescribe', selected: ['确认开方'] }]])
+  apply(host.ctx)
+  const caseData = {
+    patient: { name: '测试患者', age: 35, sex: '男' },
+    chief: '气短，胁肋胀满',
+    symptoms: ['qi_sinking', 'qi_depression', 'hypochondriac'],
+    tongue: ['tongue_pink', 'coat_thin_white'],
+    pulse: ['pulse_weak']
+  }
+  const result = await run(host, 'zhongzhong_prescribe', {
+    case: caseData,
+    formula: '理郁升陷汤',
+    online: false
+  })
+  assert.equal(result.value.status, 'prescribed', result.value.message)
+  const herbs = result.value.sheet.composition.map((part) => part.herb)
+  assert.ok(herbs.includes('龙骨'))
+  assert.ok(herbs.includes('牡蛎'))
+  assert.ok(result.value.sheet.additions.some((line) => /胁下撑胀/.test(line) && /龙骨/.test(line) && /牡蛎/.test(line)))
+  assert.match(result.value.markdown, /龙骨 \| 5钱 \| 15g/)
+  assert.match(result.value.markdown, /牡蛎 \| 5钱 \| 15g/)
+})
+
 test('方剂详情与剂量折算', async () => {
   const host = makeHost([])
   apply(host.ctx)

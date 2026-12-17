@@ -112,6 +112,64 @@ test('煎服法不会被「加减/方论」句子污染', () => {
   assert.match(suyu.decoction, /每服|上药/)
 })
 
+test('方后加减：usage 保留并结构化，胁肋胀满自动加龙骨、牡蛎', () => {
+  const f = resolveFormula('理郁升陷汤')
+  assert.match(f.usage, /胁下撑胀.*加龙骨、牡蛎/)
+  assert.ok(Array.isArray(f.usageRules))
+  const rule = f.usageRules.find((r) => r.condition.includes('胁下撑胀'))
+  assert.ok(rule !== undefined)
+  assert.deepEqual(rule.symptoms, ['hypochondriac'])
+  assert.deepEqual(rule.add.map((part) => part.herb), ['龙骨', '牡蛎'])
+  assert.deepEqual(rule.add.map((part) => part.dose), [
+    [{ unit: '钱', value: 5 }],
+    [{ unit: '钱', value: 5 }]
+  ])
+  assert.deepEqual(rule.remove, [])
+  assert.match(rule.text, /加龙骨、牡蛎/)
+
+  const without = buildSheet(normalizeCase({ symptoms: ['qi_sinking'] }), f)
+  assert.ok(!without.composition.some((part) => part.herb === '龙骨'))
+  assert.ok(!without.composition.some((part) => part.herb === '牡蛎'))
+
+  const withHypo = buildSheet(normalizeCase({ symptoms: ['hypochondriac', 'qi_sinking'] }), f)
+  assert.ok(withHypo.composition.some((part) => part.herb === '龙骨'))
+  assert.ok(withHypo.composition.some((part) => part.herb === '牡蛎'))
+  assert.deepEqual(withHypo.usageApplications[0].add, ['龙骨', '牡蛎'])
+  assert.ok(withHypo.additions.some((line) => /方后加减/.test(line) && /龙骨/.test(line) && /牡蛎/.test(line)))
+  assert.match(withHypo.markdown, /龙骨 \| 5钱 \| 15g/)
+})
+
+test('方后加减：其他方剂也按症状自动应用（加、去、倍量、替换）', () => {
+  const sheetOf = (name, symptoms) => buildSheet(normalizeCase({ symptoms }), resolveFormula(name))
+
+  const shengxian = sheetOf('升陷汤', ['qi_sinking'])
+  assert.ok(shengxian.composition.some((part) => part.herb === '人参'))
+  assert.ok(shengxian.composition.some((part) => part.herb === '山萸肉'))
+
+  const shiquan = sheetOf('十全育真汤', ['wheezing'])
+  assert.equal(shiquan.composition.find((part) => part.herb === '山药')?.ancient, '8钱')
+  assert.ok(shiquan.composition.some((part) => part.herb === '牛蒡子'))
+
+  const yuzhu = sheetOf('玉烛汤', ['spontaneous_sweat'])
+  assert.ok(yuzhu.composition.some((part) => part.herb === '茵陈'))
+  assert.ok(!yuzhu.composition.some((part) => part.herb === '柴胡'))
+  assert.ok(yuzhu.composition.some((part) => part.herb === '山萸肉'))
+  assert.deepEqual(yuzhu.usageApplications[0].replace, [{ from: '柴胡', to: '茵陈' }])
+
+  const xuanjie = sheetOf('宣解汤', ['diarrhea'])
+  assert.equal(xuanjie.composition.find((part) => part.herb === '甘草')?.ancient, '4钱')
+
+  const xiao_chaihu = sheetOf('加味小柴胡汤', ['malaria'])
+  assert.ok(!xiao_chaihu.composition.some((part) => part.herb === '党参'))
+  assert.ok(!xiao_chaihu.composition.some((part) => part.herb === '鳖甲'))
+
+  const qingdai_white = sheetOf('清带汤', ['leukorrhea'])
+  assert.ok(qingdai_white.composition.some((part) => part.herb === '鹿角霜'))
+  assert.ok(qingdai_white.composition.some((part) => part.herb === '白术'))
+  const qingdai_red = sheetOf('清带汤', ['bloody_leukorrhea'])
+  assert.ok(qingdai_red.composition.some((part) => part.herb === '苦参'))
+})
+
 test('处方笺：张锡纯方标清制，经方仍标汉制', () => {
   const c = normalizeCase({ patient: { name: '某', age: 40, sex: '男' }, chief: '气短', symptoms: ['胸中大气下陷（气短不足以息）'] })
   const shengxian = buildSheet(c, resolveFormula('升陷汤'))
