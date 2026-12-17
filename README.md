@@ -117,9 +117,9 @@ intake（姓名/年龄/性别/主诉/病程/特殊情况）
 
 所有拿到病历的 `zhongzhong_*` 工具返回都会多一个 `final_data` 字段，并在模型可见输出末尾附上「最终数据（输入格式）」JSON 代码块：
 
-- 字段与 `/zhongzhong` 输入 JSON 完全一致：`patient` / `chief` / `duration` / `vitals` / `symptoms` / `tongue` / `pulse` / `notes` / `allergy` / `context` / `asked`。
-- 不包含 `askedQuestions`、`worsened` 等内部状态；空数组、空字符串、`null` 都会保留，症状与舌脉仍用内部 id。
-- 技能提示词要求模型在**最终答复末尾**原样复制最近一次工具返回的 `final_data` 代码块，供外部采集系统接续使用。
+- 字段与 `/zhongzhong` 输入 JSON 一致：`patient` / `chief` / `duration` / `vitals` / `symptoms` / `tongue` / `pulse` / `notes` / `allergy` / `context` / `asked`，并完整保留 `worsened`、`askedQuestions` 等内部状态。
+- 空数组、空字符串、`null` 都会保留，症状与舌脉仍用内部 id；内部字段不能删除或清空，否则下次复用同一病历时可能重复问诊或得到不同结果。
+- 技能提示词要求模型在**最终答复末尾**原样复制最近一次工具返回的 `final_data` 代码块，供外部采集系统接续使用；把该 `final_data` 原样作为 `case` 传回，问诊跳过与辨证结果可复现。
 - 只查方剂详情等不涉及病历的工具不附最终数据。
 
 ### 工具一览

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.10
+
+- fix: **`final_data` 保留完整内部状态**。`finalCaseData()` 改为返回完整归一化病历，不再剥离 `worsened`、`askedQuestions` 等字段；下次把同一份数据作为 `case` 传回时，已问内容与辨证结果可完全复现。
+- docs: 提示词与 README 同步要求原样复制内部字段、不得删除或清空；技能描述更新为完整 `final_data`。
+- test: 更新最终数据测试，校验内部字段顺序与值，并把 `final_data` 原样回传后校验 `verdict` 与 `final_data` 一致；全量 143 项通过。
+
 ## 0.5.9
 
 - feat: **工具输出附最终数据**。`case.js` 新增 `finalCaseData()`，按 `/zhongzhong` 输入 JSON 的字段格式序列化病历（patient / chief / duration / vitals / symptoms / tongue / pulse / notes / allergy / context / asked），不包含 `askedQuestions`、`worsened` 等内部状态。

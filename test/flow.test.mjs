@@ -325,7 +325,7 @@ test('同一阶段回答过的问题，再次进入不重复问', async () => {
   assert.match(again.value.message, /没有需要补问/)
 })
 
-test('最终数据输出：按输入 JSON 字段格式，不含内部状态', async () => {
+test('最终数据输出：按输入 JSON 字段格式，完整保留内部状态', async () => {
   const host = makeHost([])
   apply(host.ctx)
   const caseData = {
@@ -354,7 +354,9 @@ test('最终数据输出：按输入 JSON 字段格式，不含内部状态', as
     notes: '',
     allergy: '',
     context: [],
-    asked: ['fever']
+    asked: ['fever'],
+    worsened: ['headache'],
+    askedQuestions: ['intake']
   }
 
   const evidence = await run(host, 'zhongzhong_evidence', {
@@ -366,14 +368,23 @@ test('最终数据输出：按输入 JSON 字段格式，不含内部状态', as
   assert.deepEqual(evidence.value.final_data, expected)
   assert.deepEqual(Object.keys(evidence.value.final_data), [
     'patient', 'chief', 'duration', 'vitals', 'symptoms',
-    'tongue', 'pulse', 'notes', 'allergy', 'context', 'asked'
+    'tongue', 'pulse', 'notes', 'allergy', 'context', 'asked', 'worsened', 'askedQuestions'
   ])
   assert.deepEqual(Object.keys(evidence.value.final_data.patient), ['name', 'age', 'ageBand', 'sex'])
   assert.deepEqual(Object.keys(evidence.value.final_data.vitals), ['tempC', 'sbp', 'dbp', 'pulse'])
-  assert.ok(!('askedQuestions' in evidence.value.final_data))
-  assert.ok(!('worsened' in evidence.value.final_data))
+  assert.deepEqual(evidence.value.final_data.worsened, ['headache'])
+  assert.deepEqual(evidence.value.final_data.askedQuestions, ['intake'])
   assert.match(evidence.text, /### 最终数据（输入格式）/)
   assert.ok(evidence.text.includes(JSON.stringify(expected)))
+
+  // 把 final_data 原样作为 case 再传一次，内部状态与结果应完全一致。
+  const again = await run(host, 'zhongzhong_evidence', {
+    case: evidence.value.final_data,
+    formula: '桂枝汤',
+    online: false
+  })
+  assert.equal(again.value.verdict, evidence.value.verdict)
+  assert.deepEqual(again.value.final_data, evidence.value.final_data)
 
   const formula = await run(host, 'zhongzhong_formula', { name: '桂枝汤' })
   assert.equal(formula.value.final_data, undefined)
